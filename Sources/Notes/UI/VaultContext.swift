@@ -12,8 +12,7 @@ extension Notification.Name {
 final class VaultContext {
     static let shared = VaultContext()
 
-    static let classicDirectory = FileManager.default.homeDirectoryForCurrentUser
-        .appendingPathComponent("Noot", isDirectory: true)
+    static let classicDirectory = NootPaths.classicNotesDirectory
 
     private(set) var vault: ObsidianVault?
     private(set) var notesDirectory: URL = VaultContext.classicDirectory

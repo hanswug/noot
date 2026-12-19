@@ -170,7 +170,17 @@ struct Note: Identifiable {
 }
 
 final class NotesStore: ObservableObject {
-    static var shared = NotesStore() // tests swap in a store on a temp folder
+    /// Built on first use, so a test that swaps in a store on a temp folder never builds this one.
+    static var shared: NotesStore {
+        get {
+            if let store = sharedStore { return store }
+            let store = NotesStore()
+            sharedStore = store
+            return store
+        }
+        set { sharedStore = newValue }
+    }
+    private static var sharedStore: NotesStore?
     let dir: URL
     private let repository: NootNotesRepository
     @Published var notes: [Note] = []
@@ -187,9 +197,9 @@ final class NotesStore: ObservableObject {
     }
 
     // ~/Noot: directly in $HOME, outside TCC's protected folders — no permission prompts,
-    // still user-visible plain files and covered by Time Machine
-    init(dir: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Noot"),
-         migrateLegacy: Bool = true) {
+    // still user-visible plain files and covered by Time Machine (a temp folder under tests)
+    init(dir: URL = NootPaths.classicNotesDirectory,
+         migrateLegacy: Bool = !NootPaths.isTesting) {
         let saved = UserDefaults.standard.double(forKey: "fontSize")
         fontSize = saved == 0 ? 15 : saved
         self.dir = dir
