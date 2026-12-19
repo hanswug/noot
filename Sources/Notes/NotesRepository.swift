@@ -257,8 +257,12 @@ struct NotesRepository: Sendable {
     }
 
     private func uniqueCandidate(base: String, suffix: Int) -> URL {
-        let suffixText = suffix == 1 ? "" : " \(suffix)"
-        return notesDirectory.appendingPathComponent("\(base)\(suffixText).md")
+        notesDirectory.appendingPathComponent("\(Self.candidateTitle(base: base, suffix: suffix)).md")
+    }
+
+    /// `base`, then `base 2`, `base 3`… — the names tried, in order, for a note that would clash.
+    static func candidateTitle(base: String, suffix: Int) -> String {
+        suffix == 1 ? base : "\(base) \(suffix)"
     }
 
     private func summaryPrecedes(_ lhs: NoteSummary, _ rhs: NoteSummary) -> Bool {

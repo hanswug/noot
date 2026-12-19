@@ -66,6 +66,25 @@ final class ObsidianVaultTests: XCTestCase {
         XCTAssertEqual(note.caret, ("---\ncreated: 19-12-2026 07:45\n---\n# 202612190745\n\n" as NSString).length)
     }
 
+    func testBusyMinuteTemplateSaysTheSuffixedName() throws {
+        let root = try makeVault([
+            ".obsidian/zk-prefixer.json": #"{"folder":"Stream","template":"Tpl"}"#,
+            "Tpl.md": "# {{title}} / <% tp.file.title %>\n",
+            "Stream/202612190745.md": "first",
+            "Stream/202612190745 2.md": "second",
+        ])
+        defer { try? FileManager.default.removeItem(at: root) }
+        let vault = ObsidianVault(root: root)
+        let note = vault.newNote(at: date, calendar: calendar)
+        XCTAssertEqual(note.title, "202612190745 3")
+        XCTAssertEqual(note.source, "# 202612190745 3 / 202612190745 3\n")
+
+        // The repository then writes it under exactly that name.
+        let repository = NotesRepository(notesDirectory: root.appendingPathComponent("Stream"))
+        let document = try repository.create(title: note.title, source: note.source)
+        XCTAssertEqual(document.id.rawValue, "202612190745 3.md")
+    }
+
     func testOverridesWinAndDefaultsApply() throws {
         let root = try makeVault(["Inbox/Tpl.md": "{{date:YYYY}}"])
         defer { try? FileManager.default.removeItem(at: root) }

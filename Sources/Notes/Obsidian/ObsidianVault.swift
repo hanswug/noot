@@ -144,7 +144,11 @@ struct ObsidianVault: Sendable, Equatable {
     /// A new unique note: its name from the format, its body from the template.
     func newNote(at date: Date = Date(), calendar: Calendar = .current) -> NewNote {
         let settings = readSettings()
-        let title = Self.safeFileName(MomentFormat.string(from: date, format: nameFormat(settings), calendar: calendar))
+        // The name the file will really get (`… 2` in a busy minute), so `{{title}}` and
+        // `tp.file.title` in the template say what the file is called.
+        let title = Self.freeTitle(
+            Self.safeFileName(MomentFormat.string(from: date, format: nameFormat(settings), calendar: calendar)),
+            in: noteFolder(settings))
         guard let template = templateURL(settings),
               let source = try? String(contentsOf: template, encoding: .utf8)
         else { return NewNote(title: title, source: "", caret: nil) }
@@ -153,6 +157,18 @@ struct ObsidianVault: Sendable, Equatable {
             dateFormat: settings.templateDateFormat, timeFormat: settings.templateTimeFormat,
             folder: noteFolderPath(settings))
         return NewNote(title: title, source: rendered.text, caret: rendered.caret)
+    }
+
+    /// The first of `base`, `base 2`, `base 3`… with no note in `folder`, as the repository picks.
+    static func freeTitle(_ base: String, in folder: URL) -> String {
+        var suffix = 1
+        while true {
+            let title = NotesRepository.candidateTitle(base: base, suffix: suffix)
+            if !FileManager.default.fileExists(atPath: folder.appendingPathComponent(title + ".md").path) {
+                return title
+            }
+            suffix += 1
+        }
     }
 
     /// Obsidian refuses these in file names; `/` would also make a folder.
