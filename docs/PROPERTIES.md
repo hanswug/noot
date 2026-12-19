@@ -67,14 +67,32 @@ Each row has three parts: **icon**, **key** and **value**.
 - **Keys:** Tab / ⇧Tab move between values; ↑ ↓ Return choose a suggestion; Esc closes
   suggestions first, then returns to the editor body.
 
-### Hans's relationships
+### Hans's template
 
-His template starts `relationships:` (and `tags:`) empty. On ⌘N the panel already shows both
-rows:
+His stream template has exactly four properties, in this order:
 
-- `relationships` is List (or whatever `types.json` says). Typing a few letters suggests notes,
-  and Return adds `"[[Note]]"`.
-- Optional: on a new note, put focus in the first empty property instead of the body.
+```yaml
+type:
+tags:
+relationships:
+source:
+```
+
+So on ⌘N the panel shows four rows and nothing else. Design for these first, and check each
+one's type in his `.obsidian/types.json` instead of assuming:
+
+| Property | Likely type | In the panel |
+|---|---|---|
+| `type` | Text | Field with suggestions from the `type` values his other notes use (`suggestValues(for: "type")`). He'll pick from a small set again and again, so suggestions should appear as soon as the field has focus, before he types. |
+| `tags` | Tags | Tag chips, suggestions from `suggestTags`. |
+| `relationships` | List | Link chips. Typing suggests notes (`suggestNotes`) without needing `[[`; Return adds `"[[Note]]"`. |
+| `source` | Text | Field. A URL shows as a clickable link. A `[[link]]` shows as a link chip, and typing `[[` suggests notes. Suggest earlier `source` values only if his vault shows they repeat. |
+
+- The order in the panel is the template's order; nothing is ever reordered.
+- With four short rows, the card stays compact: one line per row, so a new note opens with the
+  card and still plenty of room to write.
+- A new note's caret starts in the body, as now (the template's `tp.file.cursor()`, or the end).
+  ⌘; jumps to `type`, the first empty value.
 
 ## Wiring
 
