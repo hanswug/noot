@@ -1,6 +1,7 @@
 import Foundation
 
 /// The type Obsidian gives a property, which decides how it is shown and edited.
+/// Noot only reads types: they are set in Obsidian (`.obsidian/types.json`), never here.
 enum PropertyType: String, Sendable, Equatable, CaseIterable {
     case text
     case multitext
@@ -27,7 +28,7 @@ enum PropertyType: String, Sendable, Equatable, CaseIterable {
         }
     }
 
-    /// Obsidian's own names in the type menu.
+    /// Obsidian's names for the types, for the icon's tooltip.
     var title: String {
         switch self {
         case .text: return "Text"
@@ -54,7 +55,7 @@ enum PropertyType: String, Sendable, Equatable, CaseIterable {
 /// Property types for a vault: `.obsidian/types.json`, Obsidian's built-ins, then a guess
 /// from the value — the same order Obsidian uses.
 struct PropertyTypes: Sendable, Equatable {
-    private(set) var assigned: [String: PropertyType]
+    let assigned: [String: PropertyType]
 
     static let builtIn: [String: PropertyType] = [
         "tags": .tags, "aliases": .aliases, "cssclasses": .multitext,
@@ -88,56 +89,11 @@ struct PropertyTypes: Sendable, Equatable {
         }
     }
 
-    /// Records a type the user chose, to be written back to `types.json` by the caller if wanted.
-    mutating func assign(_ type: PropertyType, to key: String) {
-        assigned[key] = type
-    }
-
     static func isDate(_ text: String) -> Bool {
         text.range(of: #"^\d{4}-\d{2}-\d{2}$"#, options: .regularExpression) != nil
     }
 
     static func isDateTime(_ text: String) -> Bool {
         text.range(of: #"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$"#, options: .regularExpression) != nil
-    }
-}
-
-extension Frontmatter.Value {
-    /// The value converted for a property whose type changed, keeping what can be kept.
-    func converted(to type: PropertyType) -> Frontmatter.Value {
-        if self == .raw { return .raw }
-        if type == .checkbox {
-            switch self {
-            case .bool: return self
-            case .text(let text): return .bool(text.lowercased() == "true")
-            default: return .bool(false)
-            }
-        }
-        if type.isList {
-            switch self {
-            case .list: return self
-            case .text(let text): return .list(text.isEmpty ? [] : [text])
-            default: return .list([])
-            }
-        }
-        let text: String?
-        switch self {
-        case .text(let value): text = value
-        case .list(let items): text = items.isEmpty ? nil : items.joined(separator: ", ")
-        case .bool(let flag): text = String(flag)
-        default: text = nil
-        }
-        guard let text else { return .empty }
-        switch type {
-        case .number:
-            return Double(text) != nil ? .text(text) : .empty
-        case .date:
-            let day = String(text.prefix(10))
-            return PropertyTypes.isDate(day) ? .text(day) : .empty
-        case .datetime:
-            return PropertyTypes.isDateTime(text) || PropertyTypes.isDate(text) ? .text(text) : .empty
-        default:
-            return .text(text)
-        }
     }
 }

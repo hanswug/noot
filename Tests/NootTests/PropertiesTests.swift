@@ -144,16 +144,6 @@ final class PropertiesTests: XCTestCase {
         XCTAssertEqual(types.type(of: "note", value: .text("hello")), .text)
     }
 
-    func testConversionBetweenTypes() {
-        XCTAssertEqual(Frontmatter.Value.text("a").converted(to: .multitext), .list(["a"]))
-        XCTAssertEqual(Frontmatter.Value.list(["a", "b"]).converted(to: .tags), .list(["a", "b"]))
-        XCTAssertEqual(Frontmatter.Value.list(["a", "b"]).converted(to: .text), .text("a, b"))
-        XCTAssertEqual(Frontmatter.Value.text("true").converted(to: .checkbox), .bool(true))
-        XCTAssertEqual(Frontmatter.Value.text("2026-12-19T07:45").converted(to: .date), .text("2026-12-19"))
-        XCTAssertEqual(Frontmatter.Value.text("soon").converted(to: .number), .empty)
-        XCTAssertEqual(Frontmatter.Value.raw.converted(to: .text), .raw)
-    }
-
     // MARK: - Catalog
 
     func testCatalogSuggestions() throws {

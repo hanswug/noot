@@ -43,10 +43,11 @@ raw block, which is how it renders today.
 
 Each row has three parts: **icon**, **key** and **value**.
 
-- **Icon:** the property type's symbol (`PropertyType.symbol`). Clicking it opens Obsidian's
-  type menu: Text, List, Number, Checkbox, Date, Date & time, then Remove. Changing the type
-  converts the value with `Value.converted(to:)`.
-- **Key:** click to rename (`Frontmatter.rename`; refused if the name is taken).
+- **Icon:** the property type's symbol (`PropertyType.symbol`), with the type's name
+  (`PropertyType.title`) as its tooltip. It shows the type and doesn't change it: types are
+  set in Obsidian only (see Decisions).
+- **Key:** shown as is. Right-click the row for *Rename* (`Frontmatter.rename`, refused if the
+  name is taken) and *Remove* (`Frontmatter.remove`).
 - **Value:** depends on the type:
 
 | Type | Editor |
@@ -64,7 +65,9 @@ Each row has three parts: **icon**, **key** and **value**.
   Click opens the note in Obsidian. When the target isn't in the catalog
   (`catalog.note(for:)` is nil), the chip is drawn dimmed, as Obsidian shows an unresolved link.
 - **+ add property:** a key field with suggestions (`suggestKeys`, excluding keys the note
-  already has). A known key brings its type (`types.type(of:value:)`); a new key starts as Text.
+  already has). A known key brings its type (`types.type(of:value:)`); a new key is Text unless its first
+  value makes it read as something else. To make a new key a List or Date for good, set its
+  type in Obsidian.
   After the key, focus moves to the value.
 - **Keys:** Tab / ⇧Tab move between values; ↑ ↓ Return choose a suggestion; Esc closes
   suggestions first, then returns to the editor body.
@@ -98,10 +101,8 @@ rows:
 
 ## Decisions and open questions
 
-- **Changing a type (decided):** version 1 converts the value with `Value.converted(to:)` and
-  does **not** write `.obsidian/types.json`. That file is vault-wide and Obsidian writes it too,
-  so writing it while Obsidian is open could race. The type a property shows comes from
-  `types.json` and the guess from its value, so a changed type lasts only as long as its new
-  value makes the guess come out that way.
+- **Property types are set in Obsidian only (decided).** The panel is for filling in
+  values. It reads types from `.obsidian/types.json` (falling back to Obsidian's built-ins and
+  a guess from the value), never changes a type, and never writes `types.json`.
 - **Note names that are ambiguous** (the same name in two folders): write the shortest path
   that is unique, as Obsidian does. `VaultCatalog.notes` has the paths to work it out.
