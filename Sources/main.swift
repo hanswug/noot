@@ -2567,15 +2567,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         sender.state = autoUpdateEnabled ? .on : .off
     }
 
-    var installedViaBrew: Bool {
-        ["/opt/homebrew/Caskroom/noot", "/usr/local/Caskroom/noot"]
-            .contains { FileManager.default.fileExists(atPath: $0) }
-    }
+    /// Updates come from this fork's own releases. Upstream Noot (connect-kai/noot) and its
+    /// Homebrew cask install the same Noot.app without the Obsidian vault mode, so they must never
+    /// replace this build.
+    static let releaseRepository = "hanswug/noot"
 
     func checkForUpdates() {
         guard autoUpdateEnabled, Bundle.main.bundlePath.hasPrefix("/Applications/") else { return }
         guard let current = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String,
-              let url = URL(string: "https://api.github.com/repos/connect-kai/noot/releases/latest")
+              let url = URL(string: "https://api.github.com/repos/\(Self.releaseRepository)/releases/latest")
         else { return }
         URLSession.shared.dataTask(with: url) { [weak self] data, _, _ in
             guard let data,
@@ -2588,9 +2588,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     if self.autoUpdateEnabled {
                         self.autoUpdate(to: latest)
                     } else {
-                        self.availableUpdateTitle = self.installedViaBrew
-                            ? "Update v\(latest) — copy brew command"
-                            : "Update v\(latest) available…"
+                        self.availableUpdateTitle = "Update v\(latest) available…"
                         if let menu = self.statusItem?.menu { self.refreshMenu(menu) }
                     }
                 }
@@ -2607,42 +2605,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let menu = statusItem?.menu { refreshMenu(menu) }
         DispatchQueue.global(qos: .utility).async { [weak self] in
             guard let self else { return }
-            let ok = self.installedViaBrew ? self.brewUpgrade() : self.selfReplace(version)
+            let ok = self.selfReplace(version)
             DispatchQueue.main.async {
                 if ok {
                     self.relaunch()
                 } else {
                     self.updating = false
-                    self.availableUpdateTitle = self.installedViaBrew
-                        ? "Update v\(version) — copy brew command"
-                        : "Update v\(version) available…"
+                    self.availableUpdateTitle = "Update v\(version) available…"
                     if let menu = self.statusItem?.menu { self.refreshMenu(menu) }
                 }
             }
         }
     }
 
-    func brewUpgrade() -> Bool {
-        guard let brew = ["/opt/homebrew/bin/brew", "/usr/local/bin/brew"]
-            .first(where: { FileManager.default.fileExists(atPath: $0) }) else { return false }
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: brew)
-        p.arguments = ["upgrade", "--cask", "connect-kai/tap/noot"]
-        guard (try? p.run()) != nil else { return false }
-        p.waitUntilExit()
-        guard p.terminationStatus == 0 else { return false }
-        // Homebrew 6 quarantines the fresh install; strip it or the relaunch trips Gatekeeper
-        let x = Process()
-        x.executableURL = URL(fileURLWithPath: "/usr/bin/xattr")
-        x.arguments = ["-dr", "com.apple.quarantine", Bundle.main.bundlePath]
-        try? x.run()
-        x.waitUntilExit()
-        return true
-    }
-
-    // manual installs: download the release zip and swap our own bundle
+    // download this fork's release zip and swap our own bundle
     func selfReplace(_ version: String) -> Bool {
-        guard let url = URL(string: "https://github.com/connect-kai/noot/releases/download/v\(version)/Noot-\(version).zip"),
+        guard let url = URL(string: "https://github.com/\(Self.releaseRepository)/releases/download/v\(version)/Noot-\(version).zip"),
               let data = try? Data(contentsOf: url) else { return false }
         let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("noot-\(version)")
         try? FileManager.default.removeItem(at: tmp)
@@ -2675,13 +2653,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc func updateClicked() {
-        if installedViaBrew {
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString("brew upgrade --cask connect-kai/tap/noot", forType: .string)
-            flashIcon()
-        } else {
-            NSWorkspace.shared.open(URL(string: "https://github.com/connect-kai/noot/releases/latest")!)
-        }
+        NSWorkspace.shared.open(URL(string: "https://github.com/\(Self.releaseRepository)/releases/latest")!)
     }
 
     @objc func changeIcon(_ sender: NSMenuItem) {
