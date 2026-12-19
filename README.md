@@ -29,6 +29,38 @@
 
 One Swift file, ~2000 lines, zero dependencies.
 
+## Obsidian vault mode
+
+Point Noot at an Obsidian vault (menu bar → **Obsidian Vault → Choose Vault…**) and it
+becomes a floating front door to that vault instead of `~/Noot`:
+
+- **Notes go where Obsidian's Unique note creator puts them.** Folder, name format
+  (`YYYYMMDDHHmm` by default) and template are read from `.obsidian/zk-prefixer.json`,
+  so ⌘N in Noot makes the same note ⌘N-in-Obsidian would. Two notes in one minute get
+  `… 2.md` instead of colliding.
+- **Your template, filled in.** Core Templates variables (`{{title}}`, `{{date}}`,
+  `{{time}}`, `{{date:FORMAT}}`, using the date/time formats from `templates.json`) and
+  the everyday Templater tags (`tp.date.now/today/tomorrow/yesterday`, `tp.file.title`,
+  `tp.file.creation_date`, `tp.file.folder`, `tp.file.cursor` — the caret starts there).
+  Anything else, including `<%* … %>` scripts, is left as written.
+- **Attachments land in your attachments folder** (`attachmentFolderPath` from
+  `app.json`: vault root, `./`, `./sub` or a fixed folder). Paste a screenshot and it is
+  saved as `Pasted image YYYYMMDDHHmmss.png`; paste or drop files from Finder and they
+  are copied in. The link is written the way Obsidian would: `![[…]]` or `![](…)`
+  depending on "Use [[Wikilinks]]", shortest/relative/absolute per "New link format".
+- **Images render inline.** A line that is only `![[photo.png]]`, `![[photo.png|300]]`
+  or `![](photo.png)` shows the picture; put the caret on it to see and edit the source.
+- **Properties stay out of the way.** Leading YAML frontmatter draws as a quiet block and
+  never becomes the note's title in ⌘P.
+- `[[Wiki links]]` read as links and open in Obsidian; **⌥⌘O** opens the current note in
+  Obsidian; ⌥⌘C clipboard capture becomes a new note in the stream.
+- **Untouched new notes are trashed** when you move to another note, so ⌘N never leaves
+  empty templated notes behind (toggle in the menu).
+
+Every setting can be overridden from the same menu (notes folder, name format, template,
+attachments folder); "Use Obsidian's Settings" clears the overrides. Noot re-reads the
+vault's settings as it goes, so changes made in Obsidian apply without a restart.
+
 ## Install
 
 Requires macOS 13+.

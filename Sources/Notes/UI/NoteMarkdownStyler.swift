@@ -35,7 +35,7 @@ enum NoteMarkdownStyler {
     /// Space after each list item, kept when revealed so moving the caret never shifts the rows.
     private static let listItemSpacing = Theme.Spacing.md
     /// Only these get a `.link` attribute, and only these are opened when one is clicked.
-    static let openableSchemes: Set<String> = ["http", "https", "mailto"]
+    static let openableSchemes: Set<String> = ["http", "https", "mailto", "obsidian"]
 
     /// Colours the fragment draws with are resolved now, under the caller's drawing appearance.
     static func style(
@@ -47,8 +47,25 @@ enum NoteMarkdownStyler {
         let markerLook = isRevealed ? revealedMarker : hidden
 
         switch line.kind {
-        case .blank, .paragraph:
+        case .blank:
             break
+        case .paragraph:
+            // A line that is only `![[picture.png]]` shows the picture; its source hides under it.
+            if let embed = NoteEmbed.parse(line: text.substring(with: line.contentRange)),
+                let image = VaultContext.shared.image(for: embed)
+            {
+                let lineHeight = NoteMarkdownTypography.body.ascender - NoteMarkdownTypography.body.descender
+                base[.paragraphStyle] = paragraph {
+                    $0.minimumLineHeight =
+                        image.size.height + NoteBlockLayoutFragment.imageTopInset + Theme.Spacing.md + lineHeight
+                    $0.paragraphSpacing = Theme.Spacing.xs
+                }
+                base[.noteBlockDecoration] = NoteBlockDecoration(
+                    shape: .image(url: image.url, width: image.size.width, height: image.size.height),
+                    fill: .clear, ink: .clear, bodyPointSize: NoteMarkdownTypography.body.pointSize)
+                runs.append((line.contentRange, isRevealed ? revealedMarker : hiddenEmbedSource))
+                return LineStyle(base: base, runs: runs)
+            }
         case .heading(let level):
             base[.font] = NoteMarkdownTypography.heading(level)
             base[.paragraphStyle] = paragraph {
@@ -111,8 +128,53 @@ enum NoteMarkdownStyler {
         }
 
         let lineFont = base[.font] as? NSFont ?? NoteMarkdownTypography.body
-        runs += inlineRuns(markdown.inlines(of: line), lineFont: lineFont, text: text, isRevealed: isRevealed)
+        let inlines = markdown.inlines(of: line)
+        runs += inlineRuns(inlines, lineFont: lineFont, text: text, isRevealed: isRevealed)
+        if !line.kind.isFenced, line.kind != .table {
+            runs += wikiLinkRuns(in: line.contentRange, text: text, skipping: inlines, isRevealed: isRevealed)
+        }
         return LineStyle(base: base, runs: runs)
+    }
+
+    /// Clear but full-size, so the line keeps the height its revealed source needs.
+    private static let hiddenEmbedSource: Attributes = [
+        .font: NoteMarkdownTypography.body,
+        .foregroundColor: NSColor.clear
+    ]
+
+    // MARK: - Wiki links
+
+    private static let wikiLink = try! NSRegularExpression(pattern: #"(!?)\[\[([^\[\]|]+?)(\|[^\[\]]*)?\]\]"#)
+
+    /// `[[Note]]` and `[[Note|alias]]` read as links that open in Obsidian; the brackets hide
+    /// until the caret is on the line, as in Obsidian's live preview.
+    private static func wikiLinkRuns(
+        in content: NSRange, text: NSString, skipping inlines: [NoteMarkdown.Inline], isRevealed: Bool
+    ) -> [(range: NSRange, attributes: Attributes)] {
+        guard content.length >= 5, text.range(of: "[[", options: [], range: content).location != NSNotFound
+        else { return [] }
+        let code = inlines.filter { $0.kind == .code }.map(\.range)
+        var runs: [(range: NSRange, attributes: Attributes)] = []
+        for match in wikiLink.matches(in: text as String, range: content) {
+            let whole = match.range
+            guard match.range(at: 1).length == 0,
+                !code.contains(where: { NSIntersectionRange($0, whole).length > 0 })
+            else { continue }
+            let target = match.range(at: 2)
+            let alias = match.range(at: 3)
+            let label = alias.location != NSNotFound
+                ? NSRange(location: alias.location + 1, length: alias.length - 1) : target
+            let name = text.substring(with: target).trimmingCharacters(in: .whitespaces)
+            var look: Attributes = [.foregroundColor: NSColor.linkColor]
+            if !isRevealed, let url = VaultContext.shared.obsidianURL(forLink: name) { look[.link] = url }
+            runs.append((label, look))
+            guard !isRevealed else { continue }
+            let opening = NSRange(location: whole.location, length: label.location - whole.location)
+            let closing = NSRange(location: NSMaxRange(label), length: NSMaxRange(whole) - NSMaxRange(label))
+            runs.append((opening, hidden))
+            runs.append((closing, hidden))
+        }
+        return runs
     }
 
     // MARK: - Inlines

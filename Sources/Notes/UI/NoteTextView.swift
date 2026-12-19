@@ -139,8 +139,72 @@ final class NoteTextView: NSTextView, InjectableTextView {
     }
 
     override func paste(_ sender: Any?) {
+        guard !pasteAttachments(from: .general, at: selectedRange()) else { return }
         guard !pasteLink(from: .general) else { return }
         super.paste(sender)
+    }
+
+    // MARK: - Attachments
+
+    private static let imageTypes: [NSPasteboard.PasteboardType] = [.png, .tiff]
+
+    /// Files become attachments; image data does too, unless there is also text to paste.
+    func pasteAttachments(from pasteboard: NSPasteboard, at range: NSRange) -> Bool {
+        if let urls = pasteboard.readObjects(
+            forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty
+        {
+            return insertEmbeds(VaultContext.shared.importFiles(urls), at: range)
+        }
+        guard pasteboard.string(forType: .string) == nil else { return false }
+        if let png = pasteboard.data(forType: .png) {
+            return insertEmbeds([VaultContext.shared.importImage(png, ext: "png")].compactMap { $0 }, at: range)
+        }
+        if let image = NSImage(pasteboard: pasteboard), let tiff = image.tiffRepresentation,
+            let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:])
+        {
+            return insertEmbeds([VaultContext.shared.importImage(png, ext: "png")].compactMap { $0 }, at: range)
+        }
+        return false
+    }
+
+    /// Each embed on a line of its own, so it renders as a picture; the caret lands after them.
+    private func insertEmbeds(_ embeds: [String], at range: NSRange) -> Bool {
+        guard !embeds.isEmpty else { return false }
+        let source = string as NSString
+        let atLineStart = range.location == 0 || source.character(at: range.location - 1) == 0x0A
+        let replacement = (atLineStart ? "" : "\n") + embeds.joined(separator: "\n") + "\n"
+        let caret = range.location + (replacement as NSString).length
+        window?.makeFirstResponder(self)
+        return performEdit(
+            NoteEditPlan(range: range, replacement: replacement, selection: NSRange(location: caret, length: 0)))
+    }
+
+    override var acceptableDragTypes: [NSPasteboard.PasteboardType] {
+        var types = super.acceptableDragTypes
+        for type in [NSPasteboard.PasteboardType.fileURL] + Self.imageTypes where !types.contains(type) {
+            types.append(type)
+        }
+        return types
+    }
+
+    private func isExternalAttachmentDrag(_ info: NSDraggingInfo) -> Bool {
+        guard (info.draggingSource as AnyObject?) !== self else { return false }
+        let pasteboard = info.draggingPasteboard
+        if pasteboard.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) {
+            return true
+        }
+        return pasteboard.string(forType: .string) == nil && pasteboard.availableType(from: Self.imageTypes) != nil
+    }
+
+    override func dragOperation(for dragInfo: NSDraggingInfo, type: NSPasteboard.PasteboardType) -> NSDragOperation {
+        isExternalAttachmentDrag(dragInfo) ? .copy : super.dragOperation(for: dragInfo, type: type)
+    }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        guard isExternalAttachmentDrag(sender) else { return super.performDragOperation(sender) }
+        let point = convert(sender.draggingLocation, from: nil)
+        let index = min(characterIndexForInsertion(at: point), (string as NSString).length)
+        return pasteAttachments(from: sender.draggingPasteboard, at: NSRange(location: index, length: 0))
     }
 
     /// Pasting a lone URL over selected text makes a link; anything else pastes as plain text.
@@ -306,6 +370,7 @@ final class NoteTextView: NSTextView, InjectableTextView {
     /// The panel keeps its first responder while another app is active, so key state is focus too.
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        updateDragTypeRegistration()
         keyObservers = []
         guard let window else { return }
         let center = NotificationCenter.default

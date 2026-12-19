@@ -432,7 +432,9 @@ enum NoteMarkdownEditing {
 
         private func enclosingFence(_ indexes: Range<Int>) -> ClosedRange<Int>? {
             guard let first = indexes.first, let last = indexes.last else { return nil }
-            return markdown.fenceBlocks.first { $0.contains(first) && $0.contains(last) }
+            return markdown.fenceBlocks.first {
+                $0 != markdown.frontmatter && $0.contains(first) && $0.contains(last)
+            }
         }
 
         private static func isQuote(_ kind: Line.Kind) -> Bool {

@@ -29,4 +29,6 @@ struct NoteEditorInput: Sendable, Equatable {
     let id: NoteID
     let source: String
     let epoch: Int
+    /// Where the caret starts when this input is installed; nil keeps it where it was.
+    var caret: Int? = nil
 }

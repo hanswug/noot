@@ -22,8 +22,11 @@ final class NotesCoordinator {
     private var headingController: NoteHeadingMenuWindowController?
 
     init() {
-        let directory = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Noot")
-        store = NotesFeatureStore(repository: NotesRepository(notesDirectory: directory))
+        let vault = VaultPreferences.load()
+        VaultContext.shared.configure(vault)
+        store = NotesFeatureStore(repository: NotesRepository(notesDirectory: VaultContext.shared.notesDirectory))
+        self.vault = vault
+        configureNoteCreation(for: vault)
         Task { [weak self] in
             guard let self else { return }
             _ = await store.start()
@@ -51,6 +54,62 @@ final class NotesCoordinator {
     }
     var searchQueryBinding: Binding<String> {
         Binding(get: { self.store.searchQuery }, set: { self.store.updateSearchQuery($0) })
+    }
+
+    // MARK: - Obsidian vault
+
+    /// Stored, not read through, so the title bar's Obsidian button follows a change.
+    private(set) var vault: ObsidianVault? = nil
+
+    /// Switches where notes live: a vault's unique-note folder, or `~/Noot` for nil.
+    func useVault(_ vault: ObsidianVault?) {
+        VaultPreferences.save(vault)
+        VaultContext.shared.configure(vault)
+        self.vault = vault
+        configureNoteCreation(for: vault)
+        let directory = VaultContext.shared.notesDirectory
+        Task { await store.relocate(to: NotesRepository(notesDirectory: directory)) }
+    }
+
+    private func configureNoteCreation(for vault: ObsidianVault?) {
+        if let vault {
+            store.noteFactory = { vault.newNote() }
+            store.discardsUntouchedNotes = VaultPreferences.discardsUntouchedNotes()
+        } else {
+            store.noteFactory = nil
+            store.discardsUntouchedNotes = false
+        }
+    }
+
+    func setDiscardsUntouchedNotes(_ value: Bool) {
+        VaultPreferences.setDiscardsUntouchedNotes(value)
+        store.discardsUntouchedNotes = value && vault != nil
+    }
+
+    var canOpenInObsidian: Bool { vault != nil && store.activeFileURL != nil }
+
+    func openInObsidian() {
+        guard vault != nil, let file = store.activeFileURL else { return }
+        Task {
+            // Obsidian should open the note as it is now, not as it was 300 ms ago.
+            _ = await store.flush()
+            VaultContext.shared.openInObsidian(file)
+        }
+    }
+
+    /// Clipboard capture in vault mode: a new unique note holding the text, the open note untouched.
+    func captureToNewNote(_ text: String) async -> Bool {
+        guard let vault else { return false }
+        let directory = VaultContext.shared.notesDirectory
+        let created = await Task.detached(priority: .userInitiated) { () -> Bool in
+            let fresh = vault.newNote()
+            let body = fresh.source as NSString
+            let caret = min(fresh.caret ?? body.length, body.length)
+            let source = body.replacingCharacters(in: NSRange(location: caret, length: 0), with: text)
+            return (try? NotesRepository(notesDirectory: directory).create(title: fresh.title, source: source)) != nil
+        }.value
+        if created { _ = await store.reload() }
+        return created
     }
 
     func attach(window: NotesWindowController) {

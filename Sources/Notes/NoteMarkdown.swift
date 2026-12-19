@@ -65,6 +65,8 @@ struct NoteMarkdown: Sendable, Equatable {
     let lines: [Line]
     /// Line index ranges of fenced blocks, open line through close line (or last line if unclosed).
     let fenceBlocks: [ClosedRange<Int>]
+    /// The leading YAML block, also listed in `fenceBlocks` so it draws like one.
+    var frontmatter: ClosedRange<Int>? = nil
 
     static let empty = NoteMarkdown(units: [], lines: [], fenceBlocks: [])
 

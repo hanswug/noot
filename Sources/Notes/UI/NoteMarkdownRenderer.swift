@@ -150,6 +150,9 @@ final class NoteMarkdownRenderer: NSObject, @MainActor NSTextStorageDelegate {
 
     private func apply(_ indexes: IndexSet) {
         guard let textView, let text = textView.textStorage?.mutableString else { return }
+        if let width = textView.textContainer?.size.width, width > 0, width < 100_000 {
+            VaultContext.shared.availableWidth = width
+        }
         for range in indexes.rangeView where range.lowerBound < markdown.lines.count {
             let lines = range.clamped(to: markdown.lines.indices)
             let span = NSUnionRange(

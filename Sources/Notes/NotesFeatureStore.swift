@@ -31,6 +31,14 @@ final class NotesFeatureStore {
     var activeFileURL: URL? { activeID.map(repository.fileURL(for:)) }
     private(set) var notesDirectory: URL
     var onIssue: ((Issue) -> Void)?
+    /// Names and fills a new note (an Obsidian unique note); nil makes an empty `Untitled`.
+    var noteFactory: (@Sendable () -> NewNote)?
+    /// Whether a new note still exactly as created is trashed once you move on from it.
+    var discardsUntouchedNotes = false
+    /// The caret for the note `create` just opened; cleared by the next note applied.
+    private(set) var initialCaret: Int?
+    /// The note `create` made and the source it was made with, until it is edited or left.
+    @ObservationIgnored private var freshNote: (id: NoteID, source: String)?
 
     private var repository: NotesRepository
     private let loadSelection: @Sendable () -> NoteID?
@@ -76,6 +84,7 @@ final class NotesFeatureStore {
             return
         }
         cancelSearch()
+        await discardUntouchedNote(leavingFor: nil)
         self.repository = repository
         notesDirectory = repository.notesDirectory
         guard isLoaded else { return }
@@ -90,6 +99,7 @@ final class NotesFeatureStore {
 
     func updateSource(_ updated: String) {
         guard activeID != nil, updated != source else { return }
+        initialCaret = nil
         source = updated
         sourceRevision &+= 1
         isDirty = true
@@ -129,16 +139,21 @@ final class NotesFeatureStore {
     func create() async -> Bool {
         guard await flush() else { return false }
         cancelSearch()
+        await discardUntouchedNote(leavingFor: nil)
         let repository = repository
+        let factory = noteFactory
         let result = await detached {
-            let document = try repository.create()
-            return (document, try repository.list())
+            let fresh = factory?() ?? NewNote(title: NoteTitle.untitled, source: "", caret: nil)
+            let document = try repository.create(title: fresh.title, source: fresh.source)
+            return (document, try repository.list(), fresh.caret)
         } recover: {
             repository.notesDirectory
         }
         switch result {
         case .success(let payload):
             apply(payload.0, summaries: payload.1)
+            initialCaret = payload.2 ?? (payload.0.source as NSString).length
+            if factory != nil { freshNote = (payload.0.id, payload.0.source) }
             return true
         case .failure(let failure):
             publish(.operation(failure))
@@ -174,6 +189,7 @@ final class NotesFeatureStore {
         guard await flush() else { return false }
         guard permitsApply() else { return false }
         cancelSearch()
+        await discardUntouchedNote(leavingFor: id)
         let repository = repository
         let result = await detached {
             try repository.load(id)
@@ -367,7 +383,25 @@ final class NotesFeatureStore {
         }
     }
 
+    /// Moves a just-created note to the Trash if it is still exactly what `create` wrote,
+    /// so pressing ⌘N and walking away never leaves an empty note in the stream.
+    private func discardUntouchedNote(leavingFor next: NoteID?) async {
+        guard let fresh = freshNote else { return }
+        freshNote = nil
+        guard discardsUntouchedNotes, fresh.id == activeID, fresh.id != next, !isDirty, source == fresh.source
+        else { return }
+        let repository = repository
+        let result = await detached {
+            try repository.trash(id: fresh.id)
+            return try repository.list()
+        } recover: {
+            repository.fileURL(for: fresh.id)
+        }
+        if case .success(let summaries) = result { self.summaries = summaries }
+    }
+
     private func apply(_ document: NoteDocument?, summaries: [NoteSummary]) {
+        initialCaret = nil
         self.summaries = summaries
         activeID = document?.id
         source = document?.source ?? ""

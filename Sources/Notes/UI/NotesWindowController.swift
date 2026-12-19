@@ -219,7 +219,8 @@ final class NotesWindowController: NSObject, NSWindowDelegate {
             "w": { [weak panel] in panel?.performClose(nil) }
         ]
         panel.optionCommandChords = [
-            "t": { [weak coordinator] in coordinator?.toggleFormattingBar() }
+            "t": { [weak coordinator] in coordinator?.toggleFormattingBar() },
+            "o": { [weak coordinator] in coordinator?.openInObsidian() }
         ]
         panel.setFrameAutosaveName(Self.frameAutosaveName)
         if !panel.setFrameUsingName(Self.frameAutosaveName) { panel.center() }

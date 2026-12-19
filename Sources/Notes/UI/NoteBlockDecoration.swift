@@ -16,6 +16,8 @@ final class NoteBlockDecoration: NSObject, Sendable {
         /// The source's own label, such as `3.` or `3)`.
         case ordered(level: Int, label: String)
         case task(level: Int, checked: Bool)
+        /// An embedded picture drawn above the line's (usually hidden) `![[…]]` source.
+        case image(url: URL, width: CGFloat, height: CGFloat)
     }
 
     let shape: Shape

@@ -25,6 +25,8 @@ struct NotesRepository: Sendable {
 
     let notesDirectory: URL
     private let trashOperation: TrashOperation
+    /// A stream folder holds thousands of notes; only a changed file is read again for its title.
+    private let firstLines = FirstLineCache()
 
     init(
         notesDirectory: URL,
@@ -62,7 +64,9 @@ struct NotesRepository: Sendable {
                     title: title,
                     // The visible title follows the first meaningful line for
                     // every note; the filename is only the empty-note fallback.
-                    firstLine: firstLine(of: url),
+                    firstLine: firstLines.value(for: url, modifiedAt: values.contentModificationDate) {
+                        firstLine(of: url)
+                    },
                     modifiedAt: values.contentModificationDate ?? .distantPast)
             }
             .sorted(by: summaryPrecedes)
@@ -91,10 +95,10 @@ struct NotesRepository: Sendable {
         }
     }
 
-    func create(title: String = "Untitled") throws(Failure) -> NoteDocument {
+    func create(title: String = "Untitled", source: String = "") throws(Failure) -> NoteDocument {
         try mappedError(at: notesDirectory) {
             let url = try claimUniqueURL(base: try validatedTitle(title)) {
-                try writeNewFileAtomically(Data(), to: $0)
+                try writeNewFileAtomically(Data(source.utf8), to: $0)
             }
             return try load(NoteID(rawValue: url.lastPathComponent))
         }
@@ -311,5 +315,25 @@ struct NotesRepository: Sendable {
         } catch {
             throw .io(fileURL: fileURL, message: error.localizedDescription)
         }
+    }
+}
+
+/// Titles by file, valid while the file's modification date is unchanged.
+final class FirstLineCache: @unchecked Sendable {
+    private let lock = NSLock()
+    private var entries: [String: (modifiedAt: Date?, line: String?)] = [:]
+
+    func value(for url: URL, modifiedAt: Date?, compute: () -> String?) -> String? {
+        lock.lock()
+        if let entry = entries[url.path], modifiedAt != nil, entry.modifiedAt == modifiedAt {
+            lock.unlock()
+            return entry.line
+        }
+        lock.unlock()
+        let line = compute()
+        lock.lock()
+        entries[url.path] = (modifiedAt, line)
+        lock.unlock()
+        return line
     }
 }

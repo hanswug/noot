@@ -12,10 +12,22 @@ enum NoteMarkdownParser {
         var fenceBlocks: [ClosedRange<Int>] = []
         var fence: Fence?
         var start = 0
+        let frontmatterEnd = frontmatterCloseLine(units)
         while start < units.count {
             let (contentEnd, end) = lineBounds(units, from: start)
             let scan = LineScan(units: units, start: start, end: contentEnd)
-            if let open = fence {
+            if let close = frontmatterEnd, lines.count <= close {
+                // Obsidian's Properties block: drawn like a fenced block, never parsed as Markdown.
+                if lines.count == 0 {
+                    lines.append(scan.wholeLine(.fenceOpen(language: "properties"), range: start..<end))
+                } else if lines.count == close {
+                    lines.append(scan.wholeLine(.fenceClose, range: start..<end))
+                    fenceBlocks.append(0...close)
+                } else {
+                    lines.append(scan.code(range: start..<end))
+                }
+                indents.append(0)
+            } else if let open = fence {
                 if scan.closes(open) {
                     lines.append(scan.wholeLine(.fenceClose, range: start..<end))
                     fenceBlocks.append(open.lineIndex...lines.count - 1)
@@ -48,7 +60,27 @@ enum NoteMarkdownParser {
         }
         return NoteMarkdown(
             units: units, lines: leveled(tabled(lines, units: units), indents: indents),
-            fenceBlocks: fenceBlocks)
+            fenceBlocks: fenceBlocks, frontmatter: frontmatterEnd.map { 0...$0 })
+    }
+
+    /// The line index of the `---` that closes a frontmatter block opened on the first line.
+    private static func frontmatterCloseLine(_ units: [UInt16]) -> Int? {
+        var start = 0
+        var index = 0
+        while start < units.count {
+            let (contentEnd, end) = lineBounds(units, from: start)
+            let text = String(decoding: units[start..<contentEnd], as: UTF16.self)
+            if index == 0 {
+                guard NoteFrontmatter.isDelimiter(text) else { return nil }
+            } else {
+                let trimmed = text.trimmingCharacters(in: .whitespaces)
+                if trimmed == "---" || trimmed == "..." { return index }
+            }
+            if end == start { break }
+            start = end
+            index += 1
+        }
+        return nil
     }
 
     fileprivate struct Fence {

@@ -69,6 +69,10 @@ struct NoteEditorView: NSViewRepresentable {
                 },
                 center.addObserver(forName: Notification.Name("NSUndoManagerDidRedoChangeNotification"), object: editorUndoManager, queue: .main) { [weak self] _ in
                     Task { @MainActor in self?.sourceDidChange() }
+                },
+                // A pasted picture or a finished vault scan can turn an embed line into an image.
+                center.addObserver(forName: .nootEmbedsChanged, object: nil, queue: .main) { [weak self] _ in
+                    Task { @MainActor in self?.renderer.reset() }
                 }
             ]
         }
@@ -88,13 +92,14 @@ struct NoteEditorView: NSViewRepresentable {
             let wasEmpty = textView.textStorage?.length == 0
             self.input = input
             let selectionLocation = min(
-                textView.selectedRange().location,
+                input.caret ?? textView.selectedRange().location,
                 (input.source as NSString).length)
             isInstalling = true
             textView.string = input.source
             if wasEmpty != input.source.isEmpty { textView.needsDisplay = true }
             textView.setSelectedRange(NSRange(location: selectionLocation, length: 0))
             renderer.reset()
+            if input.caret != nil { textView.scrollRangeToVisible(textView.selectedRange()) }
             isInstalling = false
             if resetUndo { editorUndoManager.removeAllActions() }
             reportCharacterCount()

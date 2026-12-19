@@ -5,9 +5,9 @@ enum NoteTitle {
     static let untitled = "Untitled"
 
     /// Wide enough that the scanned prefix is covered even where every character is four bytes.
-    static let headByteCount = 4096
+    static let headByteCount = 16384
 
-    private static let scanLimit = 1024
+    private static let scanLimit = 4096
     private static let displayLimit = 120
 
     /// True only for the names `create` claims — `Untitled`, `Untitled 2`, … — never a typed one.
@@ -25,7 +25,9 @@ enum NoteTitle {
         let head = String(source.prefix(scanLimit))
         let text = head as NSString
         let markdown = NoteMarkdownParser.parse(head)
-        for line in markdown.lines {
+        for (index, line) in markdown.lines.enumerated() {
+            // Properties are metadata, never the note's title.
+            if let frontmatter = markdown.frontmatter, frontmatter.contains(index) { continue }
             let title = visibleText(of: line, in: markdown, text: text)
             guard !title.isEmpty else { continue }
             return String(title.prefix(displayLimit))

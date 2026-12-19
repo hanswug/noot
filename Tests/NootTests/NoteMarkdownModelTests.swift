@@ -38,3 +38,32 @@ final class NoteMarkdownModelTests: XCTestCase {
         XCTAssertEqual(revealed, IndexSet([0, 1, 2]))
     }
 }
+
+final class NoteFrontmatterParsingTests: XCTestCase {
+    func testFrontmatterDrawsAsPropertiesBlockAndNeverTitles() {
+        let source = "---\ncreated: 2026-12-19\ntags: [stream]\n---\n# Morning\nbody"
+        let markdown = NoteMarkdownParser.parse(source)
+        XCTAssertEqual(markdown.lines[0].kind, .fenceOpen(language: "properties"))
+        XCTAssertEqual(markdown.lines[1].kind, .code)
+        XCTAssertEqual(markdown.lines[3].kind, .fenceClose)
+        XCTAssertEqual(markdown.lines[4].kind, .heading(level: 1))
+        XCTAssertEqual(markdown.frontmatter, 0...3)
+        XCTAssertEqual(markdown.fenceBlocks, [0...3])
+        XCTAssertEqual(NoteTitle.firstLine(of: source), "Morning")
+    }
+
+    func testLeadingRuleWithoutCloseIsNotFrontmatter() {
+        let markdown = NoteMarkdownParser.parse("---\ntext")
+        XCTAssertNil(markdown.frontmatter)
+        XCTAssertEqual(markdown.lines[0].kind, .rule)
+        XCTAssertEqual(NoteTitle.firstLine(of: "---\ntext"), "text")
+    }
+
+    func testCodeBlockToggleLeavesFrontmatterAlone() {
+        let source = "---\na: 1\n---\n"
+        let markdown = NoteMarkdownParser.parse(source)
+        let formatting = NoteMarkdownEditing.formatting(
+            source: source, selection: NSRange(location: 5, length: 0), markdown: markdown)
+        XCTAssertFalse(formatting.isCodeBlock)
+    }
+}

@@ -52,7 +52,29 @@ final class NoteBlockLayoutFragment: NSTextLayoutFragment {
             drawLabel(label, level: level, left: left, top: point.y, in: context)
         case .task(let level, let checked):
             drawBox(level: level, checked: checked, left: left, top: point.y, in: context)
+        case .image(let url, let width, let height):
+            drawImage(url, size: CGSize(width: width, height: height), left: left, top: point.y, in: context)
         }
+    }
+
+    /// Space above the picture, so it does not touch the line before it.
+    static let imageTopInset: CGFloat = 6
+    private static let imageRadius: CGFloat = 6
+
+    /// The picture sits at the top of the line; its source text, when revealed, sits under it.
+    private func drawImage(_ url: URL, size: CGSize, left: CGFloat, top: CGFloat, in context: CGContext) {
+        guard let image = NoteImageCache.shared.cached(url) ?? NoteImageCache.shared.load(url) else { return }
+        let scale = min(1, containerWidth / max(size.width, 1))
+        let rect = CGRect(
+            x: left.rounded(), y: (top + firstLine.minY + Self.imageTopInset).rounded(),
+            width: (size.width * scale).rounded(), height: (size.height * scale).rounded())
+        context.addPath(CGPath(
+            roundedRect: rect, cornerWidth: Self.imageRadius, cornerHeight: Self.imageRadius, transform: nil))
+        context.clip()
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: true)
+        image.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+        NSGraphicsContext.restoreGraphicsState()
     }
 
     // MARK: - Shapes

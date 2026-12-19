@@ -2398,6 +2398,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let capture = NSMenuItem(title: "Capture Clipboard (⌥⌘C)", action: #selector(quickCapture), keyEquivalent: "")
         capture.target = self
         menu.addItem(capture)
+        menu.addItem(makeVaultMenuItem())
         menu.addItem(.separator())
 
         let openingShortcuts = NSMenuItem(
@@ -2541,6 +2542,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         update?.title = availableUpdateTitle ?? ""
         update?.isHidden = availableUpdateTitle == nil
         menuItem(in: menu, action: #selector(toggleAutoUpdate(_:)))?.state = autoUpdateEnabled ? .on : .off
+        refreshVaultMenu(menu)
     }
 
     var autoUpdateEnabled: Bool {
@@ -2992,6 +2994,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc func quickCapture() {
         guard let s = NSPasteboard.general.string(forType: .string),
               !s.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        // With a vault, a capture is a new unique note in the stream, like any other entry.
+        if MainActor.assumeIsolated({ notesCoordinator?.vault != nil }) {
+            Task { @MainActor [weak self] in
+                if await self?.notesCoordinator?.captureToNewNote(s) == true { self?.flashIcon() } else { NSSound.beep() }
+            }
+            return
+        }
         NotesStore.shared.capture(s)
         flashIcon()
     }
