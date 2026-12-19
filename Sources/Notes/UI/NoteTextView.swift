@@ -19,6 +19,59 @@ final class NoteTextView: NSTextView, InjectableTextView {
 
     private var rendersMarkdown: Bool { editing?.rendersMarkdown == true }
 
+    /// ⌘; — focus the Properties panel. True when it took focus.
+    var onFocusProperties: (() -> Bool)?
+
+    // MARK: - Hidden frontmatter
+
+    /// Set while the Properties panel writes its own edit, the one change allowed in the YAML.
+    private var isWritingProperties = false
+
+    /// Where the hidden frontmatter ends: the caret, selections and typing stay at or after it.
+    var propertiesEnd: Int {
+        guard rendersMarkdown, let storage = textStorage else { return 0 }
+        return NoteFrontmatter.blockLength(in: storage.string as NSString) ?? 0
+    }
+
+    /// The panel's edit: one undo step, the caret kept where it was in the body.
+    @discardableResult
+    func performPropertiesEdit(range: NSRange, replacement: String) -> Bool {
+        let selection = selectedRange()
+        let delta = (replacement as NSString).length - range.length
+        let moved = selection.location >= NSMaxRange(range)
+            ? NSRange(location: selection.location + delta, length: selection.length) : selection
+        isWritingProperties = true
+        defer { isWritingProperties = false }
+        return performEdit(NoteEditPlan(range: range, replacement: replacement, selection: moved))
+    }
+
+    override func shouldChangeText(in affectedCharRange: NSRange, replacementString: String?) -> Bool {
+        if !isWritingProperties, editorUndoManager?.isUndoing != true, editorUndoManager?.isRedoing != true,
+            affectedCharRange.location < propertiesEnd
+        {
+            return false
+        }
+        guard super.shouldChangeText(in: affectedCharRange, replacementString: replacementString) else { return false }
+        if hasFinder { finder.noteClientStringWillChange() }
+        return true
+    }
+
+    override func setSelectedRanges(
+        _ ranges: [NSValue], affinity: NSSelectionAffinity, stillSelecting: Bool
+    ) {
+        let end = propertiesEnd
+        guard end > 0 else {
+            return super.setSelectedRanges(ranges, affinity: affinity, stillSelecting: stillSelecting)
+        }
+        let clamped = ranges.map { value -> NSValue in
+            let range = value.rangeValue
+            guard range.location < end else { return value }
+            let upper = max(NSMaxRange(range), end)
+            return NSValue(range: NSRange(location: end, length: upper - end))
+        }
+        super.setSelectedRanges(clamped, affinity: affinity, stillSelecting: stillSelecting)
+    }
+
     /// One undoable replacement that reaches `textDidChange`, so autosave and restyling see it.
     @discardableResult
     func performEdit(_ plan: NoteEditPlan) -> Bool {
@@ -47,6 +100,46 @@ final class NoteTextView: NSTextView, InjectableTextView {
     /// The formatting bar's way in: the same plan, gate and undo step as the matching chord.
     func format(_ action: NoteEditAction) {
         perform(action)
+    }
+
+    // MARK: - Find
+
+    /// Noot's own finder, so ⌘F searches the body and never the hidden YAML.
+    private lazy var finderClient = NoteFinderClient(textView: self)
+    private lazy var finder: NSTextFinder = {
+        let finder = NSTextFinder()
+        finder.client = finderClient
+        finder.findBarContainer = enclosingScrollView
+        // As the built-in finder had it: incremental search off (NSTextView's default).
+        finder.isIncrementalSearchingEnabled = isIncrementalSearchingEnabled
+        return finder
+    }()
+    private var hasFinder = false
+
+    override func performTextFinderAction(_ sender: Any?) {
+        guard let tag = (sender as? NSValidatedUserInterfaceItem)?.tag,
+            let action = NSTextFinder.Action(rawValue: tag)
+        else { return super.performTextFinderAction(sender) }
+        if finder.findBarContainer == nil { finder.findBarContainer = enclosingScrollView }
+        hasFinder = true
+        finder.performAction(action)
+    }
+
+    override func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
+        if item.action == #selector(performTextFinderAction(_:)),
+            let action = NSTextFinder.Action(rawValue: item.tag)
+        {
+            return finder.validateAction(action)
+        }
+        return super.validateUserInterfaceItem(item)
+    }
+
+    override var string: String {
+        get { super.string }
+        set {
+            if hasFinder { finder.noteClientStringWillChange() }
+            super.string = newValue
+        }
     }
 
     func find(_ action: NSTextFinder.Action) {
@@ -95,6 +188,16 @@ final class NoteTextView: NSTextView, InjectableTextView {
     /// The `[] ` input rule; the plan writes the space itself, so the typed one is dropped.
     override func insertText(_ string: Any, replacementRange: NSRange) {
         let caret = selectedRange()
+        // A note that ends at its closing `---`: the body starts on a line of its own.
+        let end = propertiesEnd
+        if end > 0, caret.location == end, caret.length == 0, replacementRange.location == NSNotFound,
+            let storage = textStorage, end == storage.length,
+            !CharacterSet.newlines.contains(Unicode.Scalar((storage.string as NSString).character(at: end - 1)) ?? " "),
+            let typed = string as? String ?? (string as? NSAttributedString)?.string
+        {
+            super.insertText("\n" + typed, replacementRange: replacementRange)
+            return
+        }
         if string as? String == " ", caret.length == 0,
             replacementRange.location == NSNotFound || replacementRange == caret,
             perform(.typedSpace)
@@ -119,6 +222,10 @@ final class NoteTextView: NSTextView, InjectableTextView {
             return super.performKeyEquivalent(with: event)
         }
         let modifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])
+        if modifiers == .command, event.charactersIgnoringModifiers == ";", let onFocusProperties {
+            if !event.isARepeat, !onFocusProperties() { NSSound.beep() }
+            return true
+        }
         if event.charactersIgnoringModifiers?.lowercased() == "z",
             modifiers == .command || modifiers == [.command, .shift]
         {
@@ -386,4 +493,71 @@ final class NoteTextView: NSTextView, InjectableTextView {
         super.viewDidChangeEffectiveAppearance()
         editing?.appearanceChanged()
     }
+}
+
+/// The text view as the finder sees it: the hidden YAML is one segment of unmatchable
+/// characters with a search boundary after it, so no match starts in it or runs into the body.
+@MainActor
+final class NoteFinderClient: NSObject, @preconcurrency NSTextFinderClient {
+    private unowned let textView: NoteTextView
+    /// NSTextView is a finder client in Objective-C only, so its methods are reached dynamically.
+    private var client: AnyObject { textView }
+
+    init(textView: NoteTextView) {
+        self.textView = textView
+    }
+
+    override var isSelectable: Bool { textView.isSelectable }
+    var isEditable: Bool { textView.isEditable }
+    var allowsMultipleSelection: Bool { false }
+
+    func stringLength() -> Int { textView.textStorage?.length ?? 0 }
+
+    func string(
+        at characterIndex: Int, effectiveRange outRange: NSRangePointer,
+        endsWithSearchBoundary outFlag: UnsafeMutablePointer<ObjCBool>
+    ) -> String {
+        let text = (textView.textStorage?.string ?? "") as NSString
+        let hidden = min(textView.propertiesEnd, text.length)
+        if characterIndex < hidden {
+            outRange.pointee = NSRange(location: 0, length: hidden)
+            outFlag.pointee = true
+            return String(repeating: "\u{FFFC}", count: hidden)
+        }
+        let body = NSRange(location: hidden, length: text.length - hidden)
+        outRange.pointee = body
+        outFlag.pointee = false
+        return text.substring(with: body)
+    }
+
+    var firstSelectedRange: NSRange { textView.selectedRange() }
+
+    var selectedRanges: [NSValue] {
+        get { textView.selectedRanges }
+        set { textView.selectedRanges = newValue }
+    }
+
+    func scrollRangeToVisible(_ range: NSRange) { textView.scrollRangeToVisible(range) }
+
+    var visibleCharacterRanges: [NSValue] { (client.visibleCharacterRanges as [NSValue]?) ?? [] }
+
+    func rects(forCharacterRange range: NSRange) -> [NSValue]? { client.rects?(forCharacterRange: range) }
+
+    func contentView(at index: Int, effectiveCharacterRange outRange: NSRangePointer) -> NSView {
+        client.contentView?(at: index, effectiveCharacterRange: outRange) ?? textView
+    }
+
+    func drawCharacters(in range: NSRange, forContentView view: NSView) {
+        client.drawCharacters?(in: range, forContentView: view)
+    }
+
+    func shouldReplaceCharacters(inRanges ranges: [NSValue], with strings: [String]) -> Bool {
+        client.shouldReplaceCharacters?(inRanges: ranges, with: strings) ?? false
+    }
+
+    func replaceCharacters(in range: NSRange, with string: String) {
+        client.replaceCharacters?(in: range, with: string)
+    }
+
+    func didReplaceCharacters() { client.didReplaceCharacters?() }
 }

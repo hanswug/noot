@@ -52,6 +52,10 @@ struct NotesView: View {
 
     private var editorSurface: some View {
         VStack(spacing: 0) {
+            if let rows = notes.propertyRows {
+                PropertiesPanel(rows: rows, noteID: notes.editorInput?.id)
+                    .id(notes.editorInput?.id)
+            }
             if let input = notes.editorInput {
                 NoteEditorView(
                     input: input,

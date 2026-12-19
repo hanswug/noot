@@ -23,6 +23,14 @@ final class VaultContext {
 
     private var cachedSettings: (value: ObsidianVault.Settings, readAt: Date)?
 
+    /// The vault's notes, tags and property values, for the Properties panel's suggestions.
+    private(set) var catalog = VaultCatalog()
+    private var catalogScannedAt: Date?
+    private var catalogGeneration = 0
+    /// Called on the main actor when the catalog changes, so the panel can redraw its links.
+    var onCatalogChanged: (() -> Void)?
+    private var cachedTypes: (value: PropertyTypes, readAt: Date)?
+
     private init() {}
 
     func configure(_ vault: ObsidianVault?) {
@@ -40,6 +48,12 @@ final class VaultContext {
             notesDirectory = Self.classicDirectory
             index = nil
         }
+        cachedTypes = nil
+        catalog = VaultCatalog()
+        catalogScannedAt = nil
+        catalogGeneration += 1
+        onCatalogChanged?()
+        scanCatalog()
         NoteImageCache.shared.removeAll()
         NotificationCenter.default.post(name: .nootEmbedsChanged, object: nil)
     }
@@ -50,6 +64,50 @@ final class VaultContext {
         let value = vault?.readSettings() ?? ObsidianVault.Settings()
         cachedSettings = (value, Date())
         return value
+    }
+
+    // MARK: - Properties
+
+    /// `.obsidian/types.json`, re-read at most every few seconds so a type set in Obsidian applies.
+    var propertyTypes: PropertyTypes {
+        guard let vault else { return PropertyTypes() }
+        if let cached = cachedTypes, Date().timeIntervalSince(cached.readAt) < 5 { return cached.value }
+        let value = PropertyTypes.load(from: vault)
+        cachedTypes = (value, Date())
+        return value
+    }
+
+    /// Reads every note in the background; a vault change while it runs drops the result.
+    func scanCatalog() {
+        guard let root = vault?.root else { return }
+        catalogGeneration += 1
+        let generation = catalogGeneration
+        catalogScannedAt = Date()
+        Task.detached(priority: .utility) {
+            let scanned = VaultCatalog.scan(root)
+            await MainActor.run {
+                let context = VaultContext.shared
+                guard context.catalogGeneration == generation else { return }
+                context.catalog = scanned
+                context.onCatalogChanged?()
+            }
+        }
+    }
+
+    /// When the panel opens: notes made in Obsidian since the last scan become suggestions.
+    func refreshCatalogIfStale(maxAge: TimeInterval = 60) {
+        guard vault != nil else { return }
+        if let scannedAt = catalogScannedAt, Date().timeIntervalSince(scannedAt) < maxAge { return }
+        scanCatalog()
+    }
+
+    /// The note being edited, as saved: its tags and values become suggestions in other notes.
+    func updateCatalog(file: URL, source: String) {
+        guard let vault, let path = vault.vaultPath(of: file) else { return }
+        let note = VaultCatalog.Note(
+            name: file.deletingPathExtension().lastPathComponent, path: path, modifiedAt: Date())
+        catalog.update(note, source: source)
+        onCatalogChanged?()
     }
 
     // MARK: - Images

@@ -48,6 +48,7 @@ final class NotesWindowController: NSObject, NSWindowDelegate {
 
     func editorReady(_ textView: NoteTextView) {
         editor = textView
+        textView.onFocusProperties = { [unowned coordinator] in coordinator.focusProperties() }
         observeLayout(of: textView)
         scheduleFit()
         guard let panel, panel.isVisible else { return }
@@ -82,6 +83,19 @@ final class NotesWindowController: NSObject, NSWindowDelegate {
     }
 
     /// The bar's buttons never take focus, but the editor is re-seated in case anything else did.
+    /// The text as the editor holds it, ahead of the store's debounced copy.
+    var editorSource: String? { editor?.string }
+
+    func applyPropertiesEdit(range: NSRange, replacement: String) -> Bool {
+        editor?.performPropertiesEdit(range: range, replacement: replacement) ?? false
+    }
+
+    /// A Properties field that is being typed in writes its value now, before the note changes.
+    func endPropertyEditing() {
+        guard let panel, let fieldEditor = panel.firstResponder as? NSTextView, fieldEditor.isFieldEditor else { return }
+        panel.makeFirstResponder(nil)
+    }
+
     func format(_ action: NoteEditAction) {
         guard let panel, panel.isVisible, let editor else { return }
         if panel.firstResponder !== editor { panel.makeFirstResponder(editor) }

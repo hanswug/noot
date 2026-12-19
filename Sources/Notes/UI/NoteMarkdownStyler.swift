@@ -23,6 +23,16 @@ enum NoteMarkdownStyler {
         .font: NoteMarkdownTypography.hidden,
         .foregroundColor: NSColor.clear
     ]
+    /// The frontmatter's lines: kept in the text, but with no height, ink or decoration.
+    private static let hiddenFrontmatter: Attributes = [
+        .font: NoteMarkdownTypography.hidden,
+        .foregroundColor: NSColor.clear,
+        .paragraphStyle: paragraph {
+            $0.maximumLineHeight = 0.01
+            $0.paragraphSpacing = 0
+            $0.paragraphSpacingBefore = 0
+        }
+    ]
     private static let hiddenEmptyListMarker: Attributes = [
         .font: NoteMarkdownTypography.body,
         .foregroundColor: NSColor.clear
@@ -41,6 +51,10 @@ enum NoteMarkdownStyler {
     static func style(
         at index: Int, in markdown: NoteMarkdown, text: NSString, isRevealed: Bool
     ) -> LineStyle {
+        // Properties are edited in the panel above the text; their YAML never shows here.
+        if let frontmatter = markdown.frontmatter, frontmatter.contains(index) {
+            return LineStyle(base: hiddenFrontmatter, runs: [])
+        }
         let line = markdown.lines[index]
         var base = literal
         var runs: [(range: NSRange, attributes: Attributes)] = []

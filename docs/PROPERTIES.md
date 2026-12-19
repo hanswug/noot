@@ -17,8 +17,9 @@ needs:
 | Property types (`.obsidian/types.json`) | `PropertyTypes`, `PropertyType`, conversion between types | `Sources/Notes/Obsidian/PropertyTypes.swift` |
 | Metadata cache | `VaultCatalog`: notes, tags, keys, values per key | `Sources/Notes/Obsidian/VaultCatalog.swift` |
 
-The core is done and tested (`Tests/NootTests/PropertiesTests.swift`). The panel UI below is
-still to build.
+The core is done and tested (`Tests/NootTests/PropertiesTests.swift`). The panel is built in
+`Sources/Notes/UI/PropertiesPanel.swift` and tested in `Tests/NootTests/PropertiesPanelTests.swift`;
+see *As built* at the end for where it settles what this spec left open.
 
 ## Rules the core keeps
 
@@ -134,3 +135,19 @@ template's `tp.file.cursor()`, or the end). ⌘; jumps to the first empty value.
   never changed, and `types.json` is never written.
 - **Note names that are ambiguous** (the same name in two folders): write the shortest path
   that is unique, as Obsidian does. `VaultCatalog.notes` has the paths to work it out.
+
+## As built
+
+- **Ambiguous names** are written as the note's full vault path (`[[Work/Plan]]`), which is what
+  Obsidian's "shortest" format falls back to and what `catalog.note(for:)` resolves exactly.
+- **Keyboard:** Tab past the last value returns to the text; ⇧Tab stops at the first. Checkbox
+  and raw rows are skipped by ⌘; and Tab (a checkbox is clicked).
+- **Focus offers the whole vocabulary:** until something is typed, the value on show is not a
+  query, so every other value in use is offered.
+- **Saving:** a text value is written when its field lets go (Return, Tab, Esc, a click away),
+  so one field edit is one undo step; chips, checkboxes and dates are written at once.
+- **Catalog:** `VaultCatalog` keeps what each note contributed, so `update` swaps one note's
+  entries after a 1.5 s pause in typing. Link anchors like `[1](#2e74e9c1afb3)` are not tags.
+- **Find (⌘F)** runs through Noot's own `NSTextFinder`, whose client hands the hidden YAML over as
+  one segment of unmatchable characters with a search boundary after it. Incremental search stays
+  off, as it was with NSTextView's built-in finder (with it on, Find Next selects nothing).

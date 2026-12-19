@@ -72,6 +72,27 @@ enum NoteFrontmatter {
         line.trimmingCharacters(in: .whitespaces) == "---"
     }
 
+    /// UTF-16 length of the leading block, closing line and its newline included; nil without
+    /// one. Matches `NoteMarkdownParser`, so it ends exactly where the hidden lines do.
+    static func blockLength(in text: NSString) -> Int? {
+        var location = 0
+        var index = 0
+        while location < text.length {
+            var lineEnd = 0, contentsEnd = 0
+            text.getLineStart(nil, end: &lineEnd, contentsEnd: &contentsEnd, for: NSRange(location: location, length: 0))
+            let line = text.substring(with: NSRange(location: location, length: contentsEnd - location))
+            if index == 0 {
+                guard isDelimiter(line) else { return nil }
+            } else {
+                let trimmed = line.trimmingCharacters(in: .whitespaces)
+                if trimmed == "---" || trimmed == "..." { return lineEnd }
+            }
+            location = lineEnd
+            index += 1
+        }
+        return nil
+    }
+
     /// The source with a leading frontmatter block removed, for titles and previews.
     static func strip(_ source: String) -> String {
         let lines = source.components(separatedBy: "\n")

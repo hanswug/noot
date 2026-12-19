@@ -20,6 +20,10 @@ final class NotesCoordinator {
     private var windowController: NotesWindowController?
     private var switcherController: NoteSwitcherWindowController?
     private var headingController: NoteHeadingMenuWindowController?
+    let propertiesPanel = PropertiesPanelModel()
+    /// Bumped when the vault catalog changes, so link chips and suggestions redraw.
+    private(set) var catalogRevision = 0
+    private var catalogUpdateTask: Task<Void, Never>?
 
     init() {
         let vault = VaultPreferences.load()
@@ -27,6 +31,7 @@ final class NotesCoordinator {
         store = NotesFeatureStore(repository: NotesRepository(notesDirectory: VaultContext.shared.notesDirectory))
         self.vault = vault
         configureNoteCreation(for: vault)
+        VaultContext.shared.onCatalogChanged = { [weak self] in self?.catalogRevision &+= 1 }
         Task { [weak self] in
             guard let self else { return }
             _ = await store.start()
@@ -54,6 +59,70 @@ final class NotesCoordinator {
     }
     var searchQueryBinding: Binding<String> {
         Binding(get: { self.store.searchQuery }, set: { self.store.updateSearchQuery($0) })
+    }
+
+    // MARK: - Properties
+
+    /// One row per property the note has, in the note's own order; nil when it has no frontmatter.
+    var propertyRows: [PropertyRowData]? {
+        _ = catalogRevision
+        guard let located = Frontmatter.locate(in: store.source) else { return nil }
+        let types = VaultContext.shared.propertyTypes
+        let catalog = VaultContext.shared.catalog
+        return located.frontmatter.properties.map { property in
+            PropertyRowData(
+                key: property.key, value: property.value,
+                type: types.type(of: property.key, value: property.value),
+                profile: catalog.profile(for: property.key),
+                rawYAML: (property.lines ?? []).joined(separator: "\n"))
+        }
+    }
+
+    /// Writes one value back into the note's YAML as a single undo step. Only for the note the
+    /// panel was showing, so a field that lets go after a note switch never writes into the next one.
+    @discardableResult
+    func setProperty(_ key: String, to value: Frontmatter.Value, noteID: NoteID?) -> Bool {
+        guard noteID == store.activeID, let source = windowController?.editorSource,
+            var frontmatter = Frontmatter.locate(in: source)?.frontmatter,
+            frontmatter.set(key, to: value)
+        else { return false }
+        guard let edit = frontmatter.edit(for: source) else { return true }
+        return windowController?.applyPropertiesEdit(range: edit.range, replacement: edit.replacement) ?? false
+    }
+
+    /// ⌘; from the text: the first empty value, else the first one the keyboard can reach.
+    @discardableResult
+    func focusProperties() -> Bool {
+        guard let rows = propertyRows?.filter(\.isFocusable), !rows.isEmpty else { return false }
+        let target = rows.first(where: \.isEmpty) ?? rows[0]
+        propertiesPanel.requestFocus(target.key)
+        return true
+    }
+
+    /// Tab / ⇧Tab between values; past the last one, back to the text.
+    func focusNextProperty(after key: String, forward: Bool) {
+        guard let rows = propertyRows?.filter(\.isFocusable), let index = rows.firstIndex(where: { $0.key == key })
+        else { return focusEditorBody() }
+        let next = index + (forward ? 1 : -1)
+        if rows.indices.contains(next) {
+            propertiesPanel.requestFocus(rows[next].key)
+        } else if forward {
+            focusEditorBody()
+        }
+    }
+
+    func focusEditorBody() { windowController?.focusEditor() }
+
+    /// The note as typed becomes part of the catalog after a pause, so its tags and values
+    /// are suggested in the next note.
+    private func scheduleCatalogUpdate() {
+        guard vault != nil else { return }
+        catalogUpdateTask?.cancel()
+        catalogUpdateTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            guard let self, !Task.isCancelled, let file = store.activeFileURL else { return }
+            VaultContext.shared.updateCatalog(file: file, source: store.source)
+        }
     }
 
     // MARK: - Obsidian vault
@@ -131,9 +200,13 @@ final class NotesCoordinator {
     }
 
     func createNote() {
+        windowController?.endPropertyEditing()
         Task { _ = await store.create(); switcherSelection = store.activeID }
     }
-    func updateSource(_ source: String) { store.updateSource(source) }
+    func updateSource(_ source: String) {
+        store.updateSource(source)
+        scheduleCatalogUpdate()
+    }
     func updateTitle(_ title: String) {
         let value = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !value.isEmpty else { return }
@@ -206,6 +279,7 @@ final class NotesCoordinator {
     }
     func selectSwitcherNote() { if let id = switcherSelection { activateSwitcherNote(id) } }
     func activateSwitcherNote(_ id: NoteID) {
+        windowController?.endPropertyEditing()
         Task { _ = await store.select(id); closeSwitcher() }
     }
     func beginSwitcherRename(_ summary: NoteSummary) {

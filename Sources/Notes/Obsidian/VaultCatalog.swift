@@ -42,9 +42,19 @@ struct VaultCatalog: Sendable, Equatable {
         return catalog
     }
 
+    /// What one note adds to the counts, so it can be taken back out when the note changes.
+    private struct Contribution: Sendable, Equatable {
+        var tags: Set<String> = []
+        var values: [String: Set<String>] = [:]
+    }
+
+    /// By vault-relative path.
+    private var contributions: [String: Contribution] = [:]
+
     mutating func add(_ note: Note, source: String) {
+        if contributions[note.path] != nil { remove(path: note.path) }
         notes.append(note)
-        var noteTags = Set<String>()
+        var contribution = Contribution()
         let located = Frontmatter.locate(in: source)
         if let frontmatter = located?.frontmatter {
             for property in frontmatter.properties {
@@ -60,19 +70,48 @@ struct VaultCatalog: Sendable, Equatable {
                         // `tags: a, b` and `tags: a b` both occur in the wild.
                         for tag in item.split(whereSeparator: { $0 == "," || $0 == " " }) {
                             let normalized = PropertyTag.normalized(String(tag))
-                            if !normalized.isEmpty { noteTags.insert(normalized) }
+                            if !normalized.isEmpty { contribution.tags.insert(normalized) }
                         }
                     }
                 } else {
-                    for item in Set(items) where !item.isEmpty && item.count <= 200 {
-                        values[property.key, default: [:]][item, default: 0] += 1
+                    for item in items where !item.isEmpty && item.count <= 200 {
+                        contribution.values[property.key, default: []].insert(item)
                     }
                 }
             }
         }
         let body = located.map { (source as NSString).substring(from: NSMaxRange($0.range)) } ?? source
-        noteTags.formUnion(Self.inlineTags(in: body))
-        for tag in noteTags { tags[tag, default: 0] += 1 }
+        contribution.tags.formUnion(Self.inlineTags(in: body))
+        for tag in contribution.tags { tags[tag, default: 0] += 1 }
+        for (key, items) in contribution.values {
+            for item in items { values[key, default: [:]][item, default: 0] += 1 }
+        }
+        contributions[note.path] = contribution
+    }
+
+    /// A note as it is now, saved in Noot: its old entries out, the new ones in, listed first.
+    mutating func update(_ note: Note, source: String) {
+        add(note, source: source)
+        if let index = notes.lastIndex(of: note), index != 0 {
+            notes.remove(at: index)
+            notes.insert(note, at: 0)
+        }
+    }
+
+    mutating func remove(path: String) {
+        notes.removeAll { $0.path == path }
+        guard let contribution = contributions.removeValue(forKey: path) else { return }
+        for tag in contribution.tags {
+            tags[tag, default: 0] -= 1
+            if tags[tag, default: 0] <= 0 { tags[tag] = nil }
+        }
+        for (key, items) in contribution.values {
+            for item in items {
+                values[key, default: [:]][item, default: 0] -= 1
+                if values[key]?[item] ?? 0 <= 0 { values[key]?[item] = nil }
+            }
+            if values[key]?.isEmpty == true { values[key] = nil }
+        }
     }
 
     private static let inlineTag = try! NSRegularExpression(
@@ -89,8 +128,9 @@ struct VaultCatalog: Sendable, Equatable {
                 continue
             }
             guard !inFence, line.contains("#") else { continue }
-            // Drop inline code spans before looking.
-            let text = line.replacingOccurrences(of: "`[^`]*`", with: "", options: .regularExpression) as NSString
+            // Drop inline code spans and link destinations (`[1](#anchor)`) before looking.
+            let text = line.replacingOccurrences(of: "`[^`]*`", with: "", options: .regularExpression)
+                .replacingOccurrences(of: #"\]\([^)\s]*\)"#, with: "]", options: .regularExpression) as NSString
             for match in inlineTag.matches(in: text as String, range: NSRange(location: 0, length: text.length)) {
                 let tag = text.substring(with: match.range(at: 1))
                 if !tag.hasSuffix("/") { found.insert(tag) }
@@ -156,6 +196,15 @@ struct VaultCatalog: Sendable, Equatable {
         }
         .sorted { $0.1 != $1.1 ? $0.1 > $1.1 : $0.0.localizedCaseInsensitiveCompare($1.0) == .orderedAscending }
         .prefix(limit).map(\.0)
+    }
+
+    /// What a link to this note says: its name, or its vault path (without `.md`) when another
+    /// note has the same name — what Obsidian writes, and what `note(for:)` resolves back.
+    func linkTarget(for note: Note) -> String {
+        let lower = note.name.lowercased()
+        let ambiguous = notes.contains { $0.path != note.path && $0.name.lowercased() == lower }
+        guard ambiguous else { return note.name }
+        return note.path.lowercased().hasSuffix(".md") ? String(note.path.dropLast(3)) : note.path
     }
 
     /// The note a link points at: an exact path, else the newest note with that name.
