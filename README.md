@@ -2,138 +2,175 @@
   <img src="docs/icon.png" width="128" alt="Noot icon">
 </p>
 
-<h1 align="center">Noot</h1>
+<h1 align="center">Noot for Obsidian</h1>
 
-<p align="center">Floating markdown scratchpad for macOS, Raycast Notes style.<br>Double-tap <kbd>⌘</kbd> anywhere and start typing.</p>
+<p align="center">A floating capture window that writes straight into an Obsidian vault.<br>
+Double-tap <kbd>⌘</kbd> anywhere, write, and it is a note in your vault — named, templated and filed the way Obsidian would.</p>
 
-<p align="center">
-  <img src="docs/screenshot.png" width="720" alt="Noot panel">
-</p>
+---
 
-## Features
+## Why
 
-- **Frosted floating panel** — stays above every window and on all Spaces, and never steals focus from the app you're in
-- **Live markdown** — syntax markers hide once rendered and reveal on the caret line, Obsidian-style; headings, bold/italic/strikethrough, inline code, fenced blocks, quotes, links
-- **Tasks that work** — clickable checkboxes, auto-continued lists on enter, typing `[]` at line start becomes a task item
-- **⌘P switcher** — search every note by title or content, arrow keys + enter
-- **⌘K actions** — new, duplicate, copy, delete (to Trash), zoom
-- **Formatting toolbar** with the shortcuts you expect (⌘B, ⌘I, ⌘E, ⌥⌘1–3…)
-- **Daily note** (⇧⌘D) and **clipboard quick-capture** (⌥⌘C → Inbox note, without opening the panel)
-- **Images & files** — paste or drag-drop into a note; the file is copied to `~/Noot/assets/` and linked in markdown, click the link to open, ⌘Y to Quick Look
-- **`#tags`** — highlighted in every note; click one to see all notes with that tag (or type `#tag` in ⌘P)
-- **Link paste** — paste a URL over selected text to get `[text](url)`
-- **⌘F** find bar with incremental search
-- **Plain files** — every note is a `.md` file in `~/Noot`; no database, no lock-in, no permission prompts
-- Menu bar controls for a configurable opening shortcut, a temporary shortcut pause, icon visibility, and open at login
-- **Auto-update** — checks GitHub daily and upgrades itself (via `brew upgrade` for brew installs); toggle off in the menu
+Obsidian is where my notes live, and one folder — `00 – Stream` — is my journal, logger and
+inbox. On desktop and mobile I add to it the same way every time: *Create new unique note*.
 
-One Swift file, ~2000 lines, zero dependencies.
+What I missed was the speed of Raycast Notes: a window that is always one keystroke away,
+floats over whatever I am doing and gets out of the way again. But Raycast Notes keeps its
+notes to itself, and its pictures end up as links somewhere else.
 
-## Obsidian vault mode
+This is a fork of [Noot](https://github.com/connect-kai/noot), an open-source take on the
+Raycast Notes window, taught to speak Obsidian. Same summon-and-type feel; the notes land in
+the vault, as unique notes, from my template, with attachments in my attachments folder.
 
-Point Noot at an Obsidian vault (menu bar → **Obsidian Vault → Choose Vault…**) and it
-becomes a floating front door to that vault instead of `~/Noot`:
+## What it does
 
-- **Notes go where Obsidian's Unique note creator puts them.** Folder, name format
-  (`YYYYMMDDHHmm` by default) and template are read from `.obsidian/zk-prefixer.json`,
-  so ⌘N in Noot makes the same note ⌘N-in-Obsidian would. Two notes in one minute get
-  `… 2.md` instead of colliding.
-- **Your template, filled in.** Core Templates variables (`{{title}}`, `{{date}}`,
-  `{{time}}`, `{{date:FORMAT}}`, using the date/time formats from `templates.json`) and
-  the everyday Templater tags (`tp.date.now/today/tomorrow/yesterday`, `tp.file.title`,
-  `tp.file.creation_date`, `tp.file.folder`, `tp.file.cursor` — the caret starts there).
-  Anything else, including `<%* … %>` scripts, is left as written.
-- **Attachments land in your attachments folder** (`attachmentFolderPath` from
-  `app.json`: vault root, `./`, `./sub` or a fixed folder). Paste a screenshot and it is
-  saved as `Pasted image YYYYMMDDHHmmss.png`; paste or drop files from Finder and they
-  are copied in. The link is written the way Obsidian would: `![[…]]` or `![](…)`
-  depending on "Use [[Wikilinks]]", shortest/relative/absolute per "New link format".
-- **Images render inline.** A line that is only `![[photo.png]]`, `![[photo.png|300]]`
-  or `![](photo.png)` shows the picture; put the caret on it to see and edit the source.
-- **Properties stay out of the way.** Leading YAML frontmatter draws as a quiet block and
-  never becomes the note's title in ⌘P.
-- `[[Wiki links]]` read as links and open in Obsidian; **⌥⌘O** opens the current note in
-  Obsidian; ⌥⌘C clipboard capture becomes a new note in the stream.
-- **Untouched new notes are trashed** when you move to another note, so ⌘N never leaves
-  empty templated notes behind (toggle in the menu).
+**Writes unique notes into the vault.** ⌘N makes the same note *Create new unique note* makes
+in Obsidian: same folder, same name (`YYYYMMDDHHmm` or whatever format is set), same template.
+Two notes in one minute become `202612190745.md` and `202612190745 2.md`, never a clash.
 
-Every setting can be overridden from the same menu (notes folder, name format, template,
-attachments folder); "Use Obsidian's Settings" clears the overrides. Noot re-reads the
-vault's settings as it goes, so changes made in Obsidian apply without a restart.
+**Fills the template.** Core Templates variables — `{{title}}`, `{{date}}`, `{{time}}`,
+`{{date:FORMAT}}`, `{{time:FORMAT}}` — using the date and time formats set in Obsidian, and the
+everyday Templater tags:
 
-## Install
+| Tag | Becomes |
+|---|---|
+| `tp.date.now("FORMAT", offset)`, `tp.date.today/tomorrow/yesterday` | the date, in Moment.js format |
+| `tp.file.title` | the note's name |
+| `tp.file.creation_date("FORMAT")` | when Noot created it |
+| `tp.file.folder(true)` | the note's folder |
+| `tp.file.cursor()` | where the caret starts (otherwise: the end of the note) |
 
-Requires macOS 13+.
+Whitespace control (`<%-`, `-%>`) works. Anything Noot does not know — including `<%* … %>`
+scripts — is left exactly as written, so nothing is silently lost.
 
-```sh
-brew install --cask connect-kai/tap/noot
-xattr -dr com.apple.quarantine /Applications/Noot.app
-```
+**Puts attachments where Obsidian would.** Paste a screenshot and it is saved as
+`Pasted image YYYYMMDDHHmmss.png`; paste or drop files from Finder and they are copied in. They
+go to the vault's *Default location for new attachments* — the vault root, the note's folder,
+a subfolder of it, or one global folder. The link is written in the vault's style: `![[…]]`
+or `![](…)`, shortest, relative or absolute path. A file that is already in the vault is
+linked where it is, not copied.
 
-(The `xattr` line is needed because the app is ad-hoc signed, not notarized — Homebrew 6 removed the `--no-quarantine` flag. Right-click → Open works too.)
+**Shows images, not links.** A line that is just `![[photo.png]]`, `![[photo.png|300]]` or
+`![](photo.png)` renders as the picture. Put the caret on it to see and edit the source.
+Embeds that do not say where the file is are found anywhere in the vault, by name.
 
-Or build from source:
+**Stays out of the way of Properties.** Frontmatter draws as a quiet block, and never becomes
+a note's title in the note switcher — the first real line does.
 
-```sh
-git clone https://github.com/connect-kai/noot.git
-cd noot
-./build-app.sh
-open ~/Applications/Noot.app
-```
+**Links back to Obsidian.** `[[Wiki links]]` read as links and open in Obsidian. ⌥⌘O opens the
+note you are on in Obsidian.
 
-Accessibility permission is optional and Noot does not request it at launch:
+**Leaves no litter.** A new note that you leave exactly as the template made it goes to the
+Trash when you move on to another one. Turn this off in the menu if you would rather keep them.
 
-- **Accessibility** — needed for the global double-tap (System Settings → Privacy & Security → Accessibility). ⌥⌘N works without it.
+**Captures the clipboard.** ⌥⌘C, from anywhere, turns the clipboard into a new note in the
+stream without opening the window or touching the note you were on.
 
-Use “Enable ⌘⌘ (Accessibility)…” in Noot's menu to open the settings. Global
-double-tap starts after access is granted and stops when access is revoked.
+## Setup
 
-The app is ad-hoc signed, so an update or local rebuild can invalidate an earlier
-Accessibility grant. If double-tap only works inside Noot, quit Noot, remove its
-old entry from Accessibility, add `/Applications/Noot.app` (or
-`~/Applications/Noot.app` for a source build), and enable it again. Then reopen
-Noot. Use the same app copy when granting access and launching it.
+1. Build and install (below), then open Noot from the menu bar.
+2. **Obsidian Vault → Choose Vault…** and pick the vault folder — the one containing `.obsidian`.
+3. Open the **Obsidian Vault** menu again: it shows what Noot read from the vault, for example:
+
+   ```
+   Vault: Brain
+   New notes in: 00 – Stream
+   Named: YYYYMMDDHHmm
+   Template: 90 – Templates/Stream.md
+   Attachments in: 99 – Attachments
+   ```
+
+   If any of that is not what you expect, override it from the same menu: *Choose Notes
+   Folder…*, *Change Name Format…*, *Choose Template…*, *Choose Attachments Folder…*.
+   *Use Obsidian's Settings* drops the overrides again.
+
+### Where Noot reads Obsidian's settings
+
+Noot keeps no copy of your setup; it reads the vault's own settings each time it creates
+something, so a change made in Obsidian applies straight away.
+
+| Setting | File | Keys |
+|---|---|---|
+| Unique note creator: folder, name format, template | `.obsidian/zk-prefixer.json` | `folder`, `format`, `template` |
+| Templates: folder, date and time formats | `.obsidian/templates.json` | `folder`, `dateFormat`, `timeFormat` |
+| Attachments location, link style | `.obsidian/app.json` | `attachmentFolderPath`, `useMarkdownLinks`, `newLinkFormat` |
+
+Overrides set in Noot are stored in Noot's preferences, never in the vault.
+
+### Good to know
+
+- **Templater's "Trigger on new file creation"**: Noot writes the note already filled in.
+  If Templater also has a folder template for the stream folder, check that it does not run
+  a second time on notes Noot creates.
+- **Vaults in iCloud Drive or Documents**: macOS asks once for access the first time Noot
+  touches the folder. A rebuilt app can ask again, because it is ad-hoc signed.
+- **Without a vault** Noot works as plain Noot: notes in `~/Noot`, attachments in
+  `~/Noot/assets`. *Disconnect Vault* in the menu goes back to that.
 
 ## Keys
 
 | Key | Action |
 |---|---|
-| double-tap (defaults to ⌘⌘) or configurable shortcut (defaults to ⌥⌘N) | Toggle panel (global) |
-| ⌥⌘C | Capture clipboard to Inbox (global) |
-| ⌘P | Switch / search notes |
-| ⌘K | Actions |
-| ⌘N / ⇧⌘D | New note / daily note |
-| ⌘B ⌘I ⌘E ⌘⇧X | Bold, italic, code, strikethrough |
-| ⌥⌘1/2/3 | Headings |
-| ⌘⇧8 / ⌘⇧T / ⌘⇧L | Bullet / task / link |
-| ⌘= / ⌘- | Zoom |
-| ⌘F / ⌘G | Find in note / find next |
-| ⌘Y | Quick Look attachment under caret |
-| ⌘⇧M | Code mode: raw monospaced text, no Markdown styling or auto-formatting |
-| ⌘D / ⌃⇧L | Select word, add next occurrence / select all occurrences (typing then edits every selection) |
-| ⌥⌘↑ ⌥⌘↓ / ⇧⌥I | Add cursor above / below; a cursor at the end of every selected line |
-| ⌥-click / middle-drag | Add a caret / a caret on every line crossed; ⌥-drag / ⌘-drag select columns / several ranges |
-| ⌘K → Sequence 1, 2, 3… / a, b, c… / Paste Lines to Cursors | Text Pastry: fill each cursor with the next number, letter, or clipboard line |
-| ⌘L / ⌘⇧K | Select line / delete line |
-| ⌥↑ ⌥↓ / ⌥⇧↑ ⌥⇧↓ | Move line / copy line |
-| ⌘↩ / ⌘⇧↩ | Insert line below / above |
-| ⌘X / ⌘C with no selection | Cut / copy the whole line |
-| ⌃J / ⌘/ / ⌘U | Join lines / toggle comment (`<!-- -->`, `//` in code mode) / cursor undo |
-| ⌥⌘F / ⌥Z | Find and replace / word wrap |
-| ⌘K → Sort Lines, Trim Trailing Whitespace, Uppercase, Lowercase | Whole note, or the selected lines |
-| esc / ⌘W | Hide panel |
+| double-tap ⌘ (configurable) or ⌥⌘N | Show / hide the window, from anywhere |
+| ⌥⌘C | Capture the clipboard as a new note, from anywhere |
+| ⌘N | New unique note |
+| ⌘P | Find a note by title or content |
+| ⌥⌘O | Open this note in Obsidian |
+| ⌘O | Open the notes folder in Finder |
+| ⌘F | Find in note |
+| ⌘B ⌘I ⌘E ⇧⌘X | Bold, italic, inline code, strikethrough |
+| ⌘K | Link |
+| ⌥⌘1 / 2 / 3 / 0 | Heading 1–3 / plain text |
+| ⇧⌘8 / ⇧⌘7 / ⇧⌘9 | Bullet / numbered / task list |
+| ⇧⌘B | Quote |
+| ⌥⌘T | Show / hide the formatting bar |
+| esc / ⌘W | Hide the window |
 
-The menu-bar menu can record a different opening shortcut, switch the double-tap
-modifier (⌘⌘, ⌥⌥, ⌃⌃, ⇧⇧, or off), or pause all opening shortcuts until Noot quits. “Show in Menu Bar” and “Open at Login” are saved
-choices. If you hide the menu-bar icon, open Noot and right-click its top
-toolbar to reopen the same menu and restore it.
+Typing `[] ` at the start of a line makes a task; click a checkbox to tick it. The opening
+shortcut, the double-tap modifier, the menu-bar icon and open-at-login are in the menu-bar menu.
 
-## Hacking
+## Build
 
-Everything is in `Sources/main.swift`. The icon is generated code too: `swift gen-icon.swift out.png` (see `build-app.sh` for the `.icns` pipeline).
+Requires macOS 14 and the Swift toolchain (Xcode or the command-line tools).
 
-Not affiliated with Raycast — just a fan of their Notes UX.
+```sh
+git clone https://github.com/hanswug/noot.git
+cd noot
+./build-app.sh
+open ~/Applications/Noot.app
+```
+
+`swift test` runs the tests. The global double-tap needs Accessibility permission
+(menu → *Enable ⌘⌘ (Accessibility)…*); ⌥⌘N works without it.
+
+### Code map
+
+The Obsidian side is kept apart from the editor so it can be read, and tested, on its own:
+
+| Where | What |
+|---|---|
+| `Sources/Notes/Obsidian/ObsidianVault.swift` | Reading `.obsidian`, note and attachment locations, link style, finding embeds |
+| `Sources/Notes/Obsidian/ObsidianTemplate.swift` | Templates and Templater subset |
+| `Sources/Notes/Obsidian/MomentFormat.swift` | Moment.js date formats |
+| `Sources/Notes/Obsidian/NoteEmbed.swift` | Image embeds and frontmatter |
+| `Sources/Notes/UI/VaultContext.swift` | The editor's link to the vault: images, paste and drop |
+| `Sources/VaultMenu.swift` | The *Obsidian Vault* menu |
+
+### Staying in step with Noot
+
+The original project is the `upstream` remote:
+
+```sh
+git remote add upstream https://github.com/connect-kai/noot.git   # once
+git fetch upstream
+git merge upstream/main
+```
+
+## Credits
+
+Built on [Noot](https://github.com/connect-kai/noot) by connect-kai, itself in the spirit of
+Raycast Notes. Not affiliated with Obsidian or Raycast.
 
 ## License
 
-MIT
+MIT, as the original — see [LICENSE](LICENSE).
