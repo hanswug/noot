@@ -2,10 +2,11 @@ name: ci
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, 'claude/**']
 jobs:
   build:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - run: swift build -c release
+      - run: swift test
