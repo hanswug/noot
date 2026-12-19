@@ -54,8 +54,22 @@ linked where it is, not copied.
 `![](photo.png)` renders as the picture. Put the caret on it to see and edit the source.
 Embeds that do not say where the file is are found anywhere in the vault, by name.
 
-**Stays out of the way of Properties.** Frontmatter draws as a quiet block, and never becomes
-a note's title in the note switcher — the first real line does.
+**Fills in Properties.** A note's frontmatter shows as a card above the text, one row per
+property its template made, edited the way Obsidian's Properties editor does: tag chips, link
+chips that open in Obsidian, checkboxes, dates, numbers. As you type it suggests what the vault
+already holds — notes after `[[`, tags, and the values other notes give that property. Which
+editor and which suggestions a row gets follows from the property's type (set in Obsidian) and
+how the vault fills it, never from its name, so a property you add to the template next month
+just works. The YAML itself stays in the note, hidden; every change is written back in
+Obsidian's style and undoes with ⌘Z like typing. ⌘; jumps between the text and the card.
+Noot fills in values only: which properties exist is up to the template, and to Obsidian.
+The design is in [docs/PROPERTIES.md](docs/PROPERTIES.md).
+
+<p align="center">
+  <img src="docs/properties.png" width="440" alt="A note with its Properties card: type, tags, relationships, source, a list and a checkbox">
+</p>
+
+Frontmatter never becomes a note's title in the note switcher — the first real line does.
 
 **Links back to Obsidian.** `[[Wiki links]]` read as links and open in Obsidian. ⌥⌘O opens the
 note you are on in Obsidian.
@@ -68,7 +82,7 @@ stream without opening the window or touching the note you were on.
 
 ## Setup
 
-1. Build and install (below), then open Noot from the menu bar.
+1. Install (below), then open Noot from the menu bar.
 2. **Obsidian Vault → Choose Vault…** and pick the vault folder — the one containing `.obsidian`.
 3. Open the **Obsidian Vault** menu again: it shows what Noot read from the vault, for example:
 
@@ -94,6 +108,7 @@ something, so a change made in Obsidian applies straight away.
 | Unique note creator: folder, name format, template | `.obsidian/zk-prefixer.json` | `folder`, `format`, `template` |
 | Templates: folder, date and time formats | `.obsidian/templates.json` | `folder`, `dateFormat`, `timeFormat` |
 | Attachments location, link style | `.obsidian/app.json` | `attachmentFolderPath`, `useMarkdownLinks`, `newLinkFormat` |
+| Property types | `.obsidian/types.json` | `types` (read only — Noot never writes it) |
 
 Overrides set in Noot are stored in Noot's preferences, never in the vault.
 
@@ -104,6 +119,8 @@ Overrides set in Noot are stored in Noot's preferences, never in the vault.
   a second time on notes Noot creates.
 - **Vaults in iCloud Drive or Documents**: macOS asks once for access the first time Noot
   touches the folder. A rebuilt app can ask again, because it is ad-hoc signed.
+- **Upstream Noot and this fork** are both `Noot.app` with the same bundle identifier, so they
+  share preferences and shortcuts. Keep one of them installed.
 - **Without a vault** Noot works as plain Noot: notes in `~/Noot`, attachments in
   `~/Noot/assets`. *Disconnect Vault* in the menu goes back to that.
 
@@ -118,6 +135,8 @@ Overrides set in Noot are stored in Noot's preferences, never in the vault.
 | ⌥⌘O | Open this note in Obsidian |
 | ⌘O | Open the notes folder in Finder |
 | ⌘F | Find in note |
+| ⌘; | Move between the text and the Properties card |
+| ↑ ↓ ⏎, tab / ⇧tab, esc | In the card: choose a suggestion, next / previous value, back to the text |
 | ⌘B ⌘I ⌘E ⇧⌘X | Bold, italic, inline code, strikethrough |
 | ⌘K | Link |
 | ⌥⌘1 / 2 / 3 / 0 | Heading 1–3 / plain text |
@@ -128,6 +147,26 @@ Overrides set in Noot are stored in Noot's preferences, never in the vault.
 
 Typing `[] ` at the start of a line makes a task; click a checkbox to tick it. The opening
 shortcut, the double-tap modifier, the menu-bar icon and open-at-login are in the menu-bar menu.
+
+## Install
+
+Download `Noot-<version>.zip` from the [latest release](https://github.com/hanswug/noot/releases/latest),
+unzip it and move `Noot.app` to `/Applications`. Requires macOS 14.
+
+The app is ad-hoc signed, not notarized, so macOS blocks it the first time. Either open
+**System Settings → Privacy & Security** and click **Open Anyway** next to Noot, or clear the
+download's quarantine flag once:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/Noot.app
+```
+
+### Updates
+
+With **Auto-Update** on in the menu-bar menu (the default in `/Applications`), Noot checks this
+repository's releases once a day and replaces itself with a newer one. It only ever updates from
+here — never from upstream Noot or its Homebrew cask, which would remove the Obsidian features.
+A build in `~/Applications` (see below) never updates itself.
 
 ## Build
 
@@ -140,7 +179,8 @@ cd noot
 open ~/Applications/Noot.app
 ```
 
-`swift test` runs the tests. The global double-tap needs Accessibility permission
+`swift test` runs the tests; they use temporary folders and never touch `~/Noot` or a vault.
+The global double-tap needs Accessibility permission
 (menu → *Enable ⌘⌘ (Accessibility)…*); ⌥⌘N works without it.
 
 ### Code map
@@ -153,8 +193,22 @@ The Obsidian side is kept apart from the editor so it can be read, and tested, o
 | `Sources/Notes/Obsidian/ObsidianTemplate.swift` | Templates and Templater subset |
 | `Sources/Notes/Obsidian/MomentFormat.swift` | Moment.js date formats |
 | `Sources/Notes/Obsidian/NoteEmbed.swift` | Image embeds and frontmatter |
-| `Sources/Notes/UI/VaultContext.swift` | The editor's link to the vault: images, paste and drop |
+| `Sources/Notes/Obsidian/Properties.swift` | Frontmatter: reading properties, writing back only what changed |
+| `Sources/Notes/Obsidian/PropertyTypes.swift` | Property types from `types.json` |
+| `Sources/Notes/Obsidian/VaultCatalog.swift` | Notes, tags and property values across the vault, for suggestions |
+| `Sources/Notes/UI/PropertiesPanel.swift` | The Properties card |
+| `Sources/Notes/UI/VaultContext.swift` | The editor's link to the vault: images, paste and drop, the catalog |
 | `Sources/VaultMenu.swift` | The *Obsidian Vault* menu |
+
+### Releasing
+
+Push a `v<version>` tag on `main`. The `release` workflow builds the app with that version,
+and publishes `Noot-<version>.zip` as a GitHub release, which is what installed copies update
+from:
+
+```sh
+git tag v0.2.0 && git push origin v0.2.0
+```
 
 ### Staying in step with Noot
 
