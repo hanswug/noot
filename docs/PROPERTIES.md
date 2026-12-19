@@ -37,9 +37,10 @@ still to build.
 ## The panel
 
 A card at the top of the editor, like the Ray Notes screenshot, for filling in the
-properties the note's template created. It shows whenever the note has frontmatter, and ⌘; toggles it. While it shows, the YAML lines in the editor are hidden (not
-removed), and the caret can't enter them. "Show source" in the card's menu switches back to the
-raw block, which is how it renders today.
+properties the note's template created. It shows whenever the note has frontmatter. The YAML itself is never shown in Noot: its lines
+in the editor are always hidden (not removed), and the caret can't enter them. There is no
+"Show source" view; the raw YAML is edited in Obsidian. ⌘; moves focus into the panel (to the
+first empty value) and back to the body.
 
 Each row has three parts: **icon**, **key** and **value**.
 
@@ -58,7 +59,7 @@ Each row has three parts: **icon**, **key** and **value**.
 | Checkbox | Toggle. |
 | Number | Field that accepts only numbers. |
 | Date / Date & time | Compact `NSDatePicker` plus the text, stored as `YYYY-MM-DD` / `YYYY-MM-DDTHH:mm`. |
-| Raw | The YAML source, dimmed and read-only, with a hint to edit it in source. |
+| Raw | The value's YAML, dimmed and read-only, with a hint to edit it in Obsidian (⌥⌘O). |
 
 - **Link chips** (`PropertyLink`) show `displayName` (the alias, or the last part of the path).
   Click opens the note in Obsidian. When the target isn't in the catalog
@@ -85,13 +86,12 @@ rows:
 - **`NotesCoordinator`:** `frontmatter` is derived from `store.source` (cheap to parse).
   `applyProperties(_ new: Frontmatter)` computes `new.edit(for: source)` and hands it to the
   editor as an edit plan.
-- **`NotesView`:** `PropertiesPanel` sits above `NoteEditorView`, and only in vault mode or when
-  the note has frontmatter.
-- **`NoteMarkdownStyler`:** while the panel is shown, frontmatter lines (`markdown.frontmatter`)
-  get the hidden look (0.01 pt clear font) and no block decoration. The renderer restyles when
-  the panel toggles.
-- **`NoteTextView`:** while the panel is shown, a selection that falls inside the frontmatter
-  range is moved to just after it.
+- **`NotesView`:** `PropertiesPanel` sits above `NoteEditorView` when the note has frontmatter.
+- **`NoteMarkdownStyler`:** frontmatter lines (`markdown.frontmatter`) always get the hidden
+  look (0.01 pt clear font) and no block decoration. This replaces today's "properties" code
+  block, so the reveal-on-caret behaviour no longer applies to them.
+- **`NoteTextView`:** a selection that falls inside the frontmatter range is moved to just after
+  it. Find (⌘F) skips matches there.
 
 ## Decisions and open questions
 
