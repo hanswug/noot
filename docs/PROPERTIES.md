@@ -96,10 +96,12 @@ rows:
 - **`NoteTextView`:** while the panel is shown, a selection that falls inside the frontmatter
   range is moved to just after it.
 
-## Open questions
+## Decisions and open questions
 
-- **Changing a type:** Obsidian stores types vault-wide in `.obsidian/types.json`. Writing that
-  file while Obsidian is open can race with Obsidian's own writes. For a first version, keep the
-  type change local to the value (convert it) and don't write `types.json`.
+- **Changing a type (decided):** version 1 converts the value with `Value.converted(to:)` and
+  does **not** write `.obsidian/types.json`. That file is vault-wide and Obsidian writes it too,
+  so writing it while Obsidian is open could race. The type a property shows comes from
+  `types.json` and the guess from its value, so a changed type lasts only as long as its new
+  value makes the guess come out that way.
 - **Note names that are ambiguous** (the same name in two folders): write the shortest path
   that is unique, as Obsidian does. `VaultCatalog.notes` has the paths to work it out.
