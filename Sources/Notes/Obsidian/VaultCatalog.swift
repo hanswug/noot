@@ -124,6 +124,27 @@ struct VaultCatalog: Sendable, Equatable {
         return Self.rank(values[key] ?? [:], query: query, limit: limit) { !skip.contains($0) }
     }
 
+    /// How a property is usually filled across the vault. The panel decides its suggestions from
+    /// this and the property's type, never from the key's name, so a property a future template
+    /// adds behaves well without any code change.
+    struct ValueProfile: Equatable, Sendable {
+        /// More than half the values are `[[links]]`: suggest notes as soon as typing starts.
+        let mostlyLinks: Bool
+        /// A small set of values that keep coming back: offer them on focus, before typing.
+        let isVocabulary: Bool
+    }
+
+    func profile(for key: String) -> ValueProfile {
+        let counts = values[key] ?? [:]
+        let uses = counts.values.reduce(0, +)
+        guard uses > 0 else { return ValueProfile(mostlyLinks: false, isVocabulary: false) }
+        let linkUses = counts.filter { PropertyLink($0.key) != nil }.values.reduce(0, +)
+        let distinct = counts.count
+        return ValueProfile(
+            mostlyLinks: linkUses * 2 > uses,
+            isVocabulary: uses >= 3 && distinct <= 20 && uses >= distinct * 2)
+    }
+
     private static func rank(
         _ counts: [String: Int], query: String, limit: Int, include: (String) -> Bool
     ) -> [String] {

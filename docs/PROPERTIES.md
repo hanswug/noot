@@ -67,32 +67,42 @@ Each row has three parts: **icon**, **key** and **value**.
 - **Keys:** Tab / ⇧Tab move between values; ↑ ↓ Return choose a suggestion; Esc closes
   suggestions first, then returns to the editor body.
 
-### Hans's template
+### No property is special
 
-His stream template has exactly four properties, in this order:
+The template will change: properties come and go, and types change in Obsidian. So the panel
+never looks at a key's name. Everything a row does follows from two things:
 
-```yaml
-type:
-tags:
-relationships:
-source:
-```
+1. **Its type**, from `.obsidian/types.json` (`PropertyTypes`), which picks the editor in the
+   table above.
+2. **How the vault fills it**, from `VaultCatalog.profile(for:)`, which picks the suggestions:
+   - `mostlyLinks`: most values are `[[links]]`, so suggest notes as soon as typing starts,
+     without needing `[[`.
+   - `isVocabulary`: a small set of values that keep coming back, so offer them on focus,
+     before typing.
+   - Neither: suggest earlier values only once typing starts, and notes after `[[`.
 
-So on ⌘N the panel shows four rows and nothing else. Design for these first, and check each
-one's type in his `.obsidian/types.json` instead of assuming:
+A property the template adds next month gets the right editor and suggestions on day one,
+with no code change. The rows' order is the note's own order (the template's), and nothing is
+reordered.
 
-| Property | Likely type | In the panel |
+### Worked example: Hans's template today
+
+His stream template has four properties: `type`, `tags`, `relationships`, `source`. The general
+rules should give:
+
+| Property | Type (check `types.json`) | What the rules produce |
 |---|---|---|
-| `type` | Text | Field with suggestions from the `type` values his other notes use (`suggestValues(for: "type")`). He'll pick from a small set again and again, so suggestions should appear as soon as the field has focus, before he types. |
-| `tags` | Tags | Tag chips, suggestions from `suggestTags`. |
-| `relationships` | List | Link chips. Typing suggests notes (`suggestNotes`) without needing `[[`; Return adds `"[[Note]]"`. |
-| `source` | Text | Field. A URL shows as a clickable link. A `[[link]]` shows as a link chip, and typing `[[` suggests notes. Suggest earlier `source` values only if his vault shows they repeat. |
+| `type` | Text | `isVocabulary`: his few types are offered on focus. |
+| `tags` | Tags | Tag chips, `suggestTags`. |
+| `relationships` | List | `mostlyLinks`: link chips, note suggestions while typing. |
+| `source` | Text | Neither, usually. A URL shows as a clickable link, and `[[` suggests notes. |
 
-- The order in the panel is the template's order; nothing is ever reordered.
-- With four short rows, the card stays compact: one line per row, so a new note opens with the
-  card and still plenty of room to write.
-- A new note's caret starts in the body, as now (the template's `tp.file.cursor()`, or the end).
-  ⌘; jumps to `type`, the first empty value.
+Use this as the acceptance check on his vault, then add a property to a copy of the template
+(for example a List of links, and a Checkbox). Make sure both behave without any change to
+the code.
+
+On ⌘N the card shows one compact line per row, and the caret starts in the body as now (the
+template's `tp.file.cursor()`, or the end). ⌘; jumps to the first empty value.
 
 ## Wiring
 

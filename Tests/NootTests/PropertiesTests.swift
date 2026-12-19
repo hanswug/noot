@@ -167,4 +167,22 @@ final class PropertiesTests: XCTestCase {
         XCTAssertEqual(catalog.note(for: PropertyLink("[[Project Atlas]]")!)?.path, "Projects/Project Atlas.md")
         XCTAssertEqual(catalog.note(for: PropertyLink("[[People/Anna|A]]")!)?.name, "Anna")
     }
+
+    func testValueProfilesFollowTheDataNotTheKeyName() {
+        var catalog = VaultCatalog()
+        let notes = [
+            "---\ntype: log\nrelationships:\n  - \"[[Atlas]]\"\nsource: https://a.example\n---\n",
+            "---\ntype: log\nrelationships:\n  - \"[[Anna]]\"\n  - \"[[Atlas]]\"\nsource: https://b.example\n---\n",
+            "---\ntype: idea\nrelationships:\n  - \"[[Anna]]\"\nsource: \"[[Book]]\"\n---\n",
+            "---\ntype: log\nsource: https://c.example\n---\n",
+        ]
+        for (index, source) in notes.enumerated() {
+            catalog.add(VaultCatalog.Note(name: "n\(index)", path: "n\(index).md", modifiedAt: .distantPast), source: source)
+        }
+        XCTAssertEqual(catalog.profile(for: "type"), .init(mostlyLinks: false, isVocabulary: true))
+        XCTAssertEqual(catalog.profile(for: "relationships"), .init(mostlyLinks: true, isVocabulary: true))
+        XCTAssertEqual(catalog.profile(for: "source"), .init(mostlyLinks: false, isVocabulary: false))
+        // A property a new template adds, with no values yet anywhere.
+        XCTAssertEqual(catalog.profile(for: "project"), .init(mostlyLinks: false, isVocabulary: false))
+    }
 }
