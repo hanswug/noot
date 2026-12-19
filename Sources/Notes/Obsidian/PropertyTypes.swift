@@ -42,14 +42,6 @@ enum PropertyType: String, Sendable, Equatable, CaseIterable {
         }
     }
 
-    /// The empty value a new property of this type starts with.
-    var emptyValue: Frontmatter.Value {
-        switch self {
-        case .checkbox: return .bool(false)
-        case .multitext, .tags, .aliases: return .list([])
-        default: return .empty
-        }
-    }
 }
 
 /// Property types for a vault: `.obsidian/types.json`, Obsidian's built-ins, then a guess

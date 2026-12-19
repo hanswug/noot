@@ -36,8 +36,8 @@ still to build.
 
 ## The panel
 
-A card at the top of the editor, like the Ray Notes screenshot. It shows whenever the note has
-frontmatter, and ⌘; toggles it. While it shows, the YAML lines in the editor are hidden (not
+A card at the top of the editor, like the Ray Notes screenshot, for filling in the
+properties the note's template created. It shows whenever the note has frontmatter, and ⌘; toggles it. While it shows, the YAML lines in the editor are hidden (not
 removed), and the caret can't enter them. "Show source" in the card's menu switches back to the
 raw block, which is how it renders today.
 
@@ -46,8 +46,7 @@ Each row has three parts: **icon**, **key** and **value**.
 - **Icon:** the property type's symbol (`PropertyType.symbol`), with the type's name
   (`PropertyType.title`) as its tooltip. It shows the type and doesn't change it: types are
   set in Obsidian only (see Decisions).
-- **Key:** shown as is. Right-click the row for *Rename* (`Frontmatter.rename`, refused if the
-  name is taken) and *Remove* (`Frontmatter.remove`).
+- **Key:** a plain label. It can't be renamed or removed in Noot.
 - **Value:** depends on the type:
 
 | Type | Editor |
@@ -64,11 +63,6 @@ Each row has three parts: **icon**, **key** and **value**.
 - **Link chips** (`PropertyLink`) show `displayName` (the alias, or the last part of the path).
   Click opens the note in Obsidian. When the target isn't in the catalog
   (`catalog.note(for:)` is nil), the chip is drawn dimmed, as Obsidian shows an unresolved link.
-- **+ add property:** a key field with suggestions (`suggestKeys`, excluding keys the note
-  already has). A known key brings its type (`types.type(of:value:)`); a new key is Text unless its first
-  value makes it read as something else. To make a new key a List or Date for good, set its
-  type in Obsidian.
-  After the key, focus moves to the value.
 - **Keys:** Tab / ⇧Tab move between values; ↑ ↓ Return choose a suggestion; Esc closes
   suggestions first, then returns to the editor body.
 
@@ -101,8 +95,14 @@ rows:
 
 ## Decisions and open questions
 
-- **Property types are set in Obsidian only (decided).** The panel is for filling in
-  values. It reads types from `.obsidian/types.json` (falling back to Obsidian's built-ins and
-  a guess from the value), never changes a type, and never writes `types.json`.
+- **Noot fills in; the template decides (decided).** The panel shows exactly the properties
+  the note already has, which in practice means the ones its template created, and only
+  edits their values. There is no *add property*, no rename and no remove, and a note
+  without frontmatter shows no panel. `Frontmatter.set` refuses a key the note doesn't
+  have, and `edit(for:)` never adds a frontmatter block. Changing which properties exist is
+  done in the template, or in Obsidian.
+- **Property types are set in Obsidian only (decided).** Types are read from
+  `.obsidian/types.json` (falling back to Obsidian's built-ins and a guess from the value),
+  never changed, and `types.json` is never written.
 - **Note names that are ambiguous** (the same name in two folders): write the shortest path
   that is unique, as Obsidian does. `VaultCatalog.notes` has the paths to work it out.

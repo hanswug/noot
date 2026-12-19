@@ -61,51 +61,47 @@ final class PropertiesTests: XCTestCase {
         XCTAssertNil(frontmatter.edit(for: note))
     }
 
-    func testAddRenameRemove() throws {
-        var frontmatter = Frontmatter()
-        frontmatter.set("tags", to: .list(["stream"]))
-        frontmatter.set("status", to: .text("In progress"))
-        frontmatter.set("relationships", to: .list([PropertyLink.value(for: "Atlas")]))
-        XCTAssertTrue(frontmatter.rename("status", to: "state"))
-        XCTAssertFalse(frontmatter.rename("state", to: "tags"))
-        let edit = try XCTUnwrap(frontmatter.edit(for: "# Hi\n"))
-        XCTAssertEqual(edit.range, NSRange(location: 0, length: 0))
-        XCTAssertEqual(edit.replacement, """
+    func testFillsOnlyThePropertiesTheTemplateHas() throws {
+        let template = "---\ntags:\nrelationships:\nstatus:\n---\n# Hi\n"
+        var frontmatter = try XCTUnwrap(Frontmatter.locate(in: template)).frontmatter
+        XCTAssertTrue(frontmatter.set("tags", to: .list(["stream"])))
+        XCTAssertTrue(frontmatter.set("relationships", to: .list([PropertyLink.value(for: "Atlas")])))
+        XCTAssertTrue(frontmatter.set("status", to: .text("In progress")))
+        XCTAssertFalse(frontmatter.set("mood", to: .text("calm"))) // not in the template: never added
+        XCTAssertEqual(frontmatter.properties.map(\.key), ["tags", "relationships", "status"])
+        let edit = try XCTUnwrap(frontmatter.edit(for: template))
+        XCTAssertEqual((template as NSString).replacingCharacters(in: edit.range, with: edit.replacement), """
         ---
         tags:
           - stream
-        state: In progress
         relationships:
           - "[[Atlas]]"
+        status: In progress
         ---
+        # Hi
 
         """)
-
-        let source = edit.replacement + "# Hi\n"
-        var located = try XCTUnwrap(Frontmatter.locate(in: source)).frontmatter
-        located.remove("tags")
-        located.remove("state")
-        located.remove("relationships")
-        let removal = try XCTUnwrap(located.edit(for: source))
-        XCTAssertEqual((source as NSString).replacingCharacters(in: removal.range, with: removal.replacement), "# Hi\n")
     }
 
     func testRoundTripOfQuotedValues() throws {
-        var frontmatter = Frontmatter()
-        let tricky = ["true", "a: b", "#tag", "- dash", "it's", "say \"hi\"", "", " padded", "plain words"]
-        frontmatter.set("list", to: .list(tricky.filter { !$0.isEmpty }))
+        let template = "---\nlist:\ntext:\n---\n"
+        var frontmatter = try XCTUnwrap(Frontmatter.locate(in: template)).frontmatter
+        let tricky = ["true", "a: b", "#tag", "- dash", "it's", "say \"hi\"", " padded", "plain words"]
+        frontmatter.set("list", to: .list(tricky))
         frontmatter.set("text", to: .text("x # y"))
         let reparsed = try XCTUnwrap(Frontmatter.locate(in: frontmatter.serialized())).frontmatter
-        XCTAssertEqual(reparsed["list"], .list(tricky.filter { !$0.isEmpty }))
+        XCTAssertEqual(reparsed["list"], .list(tricky))
         XCTAssertEqual(reparsed["text"], .text("x # y"))
         XCTAssertEqual(Frontmatter.quotedIfNeeded("plain words"), "plain words")
         XCTAssertEqual(Frontmatter.quotedIfNeeded("[[Note]]"), "\"[[Note]]\"")
     }
 
-    func testNoteWithoutFrontmatter() {
+    func testNoteWithoutFrontmatter() throws {
         XCTAssertNil(Frontmatter.locate(in: "# Title\n---\nnot: frontmatter\n---\n"))
         XCTAssertNil(Frontmatter.locate(in: "---\nunclosed: yes\n"))
-        XCTAssertNil(Frontmatter().edit(for: "# Title"))
+        var frontmatter = try XCTUnwrap(Frontmatter.locate(in: "---\na:\n---\n")).frontmatter
+        frontmatter.set("a", to: .text("1"))
+        XCTAssertNil(frontmatter.edit(for: "# A note without properties gets none added"))
     }
 
     func testNoteEndingAtClosingDelimiter() throws {
@@ -167,7 +163,6 @@ final class PropertiesTests: XCTestCase {
         XCTAssertEqual(catalog.suggestTags("", excluding: ["work"]).first, "atlas")
         XCTAssertEqual(catalog.suggestNotes("atl").first?.name, "Project Atlas")
         XCTAssertEqual(catalog.suggestNotes("people").first?.name, "Anna")
-        XCTAssertEqual(catalog.suggestKeys("st"), ["status"])
         XCTAssertEqual(catalog.suggestValues(for: "status", query: ""), ["Active"])
         XCTAssertEqual(catalog.note(for: PropertyLink("[[Project Atlas]]")!)?.path, "Projects/Project Atlas.md")
         XCTAssertEqual(catalog.note(for: PropertyLink("[[People/Anna|A]]")!)?.name, "Anna")

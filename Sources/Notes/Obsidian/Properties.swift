@@ -1,7 +1,7 @@
 import Foundation
 
-/// A note's Properties (its YAML frontmatter) as Obsidian edits them: an ordered list of
-/// keys with text, list or checkbox values. Edits rewrite only the properties that changed;
+/// A note's Properties (its YAML frontmatter), for filling in the values its template set up:
+/// an ordered list of keys with text, list or checkbox values. Edits rewrite only the values that changed;
 /// everything Noot does not understand — nested maps, block scalars, comments — is kept
 /// byte for byte, so editing a tag never reformats the rest of the block.
 struct Frontmatter: Equatable, Sendable {
@@ -20,12 +20,6 @@ struct Frontmatter: Equatable, Sendable {
         /// The lines this property was read from, kept until it is edited.
         fileprivate(set) var lines: [String]?
 
-        init(key: String, value: Value) {
-            self.key = key
-            self.value = value
-            lines = nil
-        }
-
         fileprivate init(key: String, value: Value, lines: [String]) {
             self.key = key
             self.value = value
@@ -39,8 +33,8 @@ struct Frontmatter: Equatable, Sendable {
     /// Comments or blank lines before the first key, kept as they were.
     private var leadingLines: [String]
 
-    init(properties: [Property] = []) {
-        self.properties = properties
+    private init() {
+        properties = []
         leadingLines = []
     }
 
@@ -259,38 +253,18 @@ struct Frontmatter: Equatable, Sendable {
 
     // MARK: - Editing
 
-    /// Sets a property, adding it at the end when it is new. A raw property is never replaced.
-    mutating func set(_ key: String, to value: Value) {
-        guard value != .raw else { return }
-        if let index = properties.firstIndex(where: { $0.key == key }) {
-            guard properties[index].isEditable, properties[index].value != value else { return }
-            properties[index].value = value
-            properties[index].lines = nil
-        } else {
-            properties.append(Property(key: key, value: value))
-        }
-    }
-
-    mutating func remove(_ key: String) {
-        properties.removeAll { $0.key == key }
-    }
-
-    /// Renames a key in place; refused when the new name is taken or empty.
+    /// Fills in a property the note already has. Noot never adds, renames or removes
+    /// properties — which ones a note has is up to its template, and to Obsidian.
+    /// False for a key the note does not have, or one Noot leaves alone (`.raw`).
     @discardableResult
-    mutating func rename(_ key: String, to newKey: String) -> Bool {
-        let newKey = newKey.trimmingCharacters(in: .whitespaces)
-        guard !newKey.isEmpty, !properties.contains(where: { $0.key == newKey }),
-              let index = properties.firstIndex(where: { $0.key == key }), properties[index].isEditable
+    mutating func set(_ key: String, to value: Value) -> Bool {
+        guard value != .raw, let index = properties.firstIndex(where: { $0.key == key }),
+              properties[index].isEditable
         else { return false }
-        properties[index].key = newKey
+        guard properties[index].value != value else { return true }
+        properties[index].value = value
         properties[index].lines = nil
         return true
-    }
-
-    mutating func move(_ key: String, to position: Int) {
-        guard let index = properties.firstIndex(where: { $0.key == key }) else { return }
-        let property = properties.remove(at: index)
-        properties.insert(property, at: max(0, min(position, properties.count)))
     }
 
     // MARK: - Writing
@@ -305,22 +279,14 @@ struct Frontmatter: Equatable, Sendable {
         return lines.joined(separator: "\n") + "\n"
     }
 
-    /// The single replacement that puts this frontmatter into `source`, for one undo step.
-    /// No properties and no frontmatter before means no change.
+    /// The single replacement that writes these properties back into `source`, for one undo
+    /// step; nil when nothing changed or the note has no frontmatter to fill in.
     func edit(for source: String) -> (range: NSRange, replacement: String)? {
-        let existing = Self.locate(in: source)
-        if properties.isEmpty, leadingLines.isEmpty {
-            guard let existing else { return nil }
-            return (existing.range, "")
-        }
-        let replacement = serialized()
-        if let existing {
-            let current = (source as NSString).substring(with: existing.range)
-            // A note that ends right at its closing `---` keeps ending there.
-            let fitted = current.hasSuffix("\n") ? replacement : String(replacement.dropLast())
-            return current == fitted ? nil : (existing.range, fitted)
-        }
-        return (NSRange(location: 0, length: 0), replacement)
+        guard let existing = Self.locate(in: source) else { return nil }
+        let current = (source as NSString).substring(with: existing.range)
+        // A note that ends right at its closing `---` keeps ending there.
+        let replacement = current.hasSuffix("\n") ? serialized() : String(serialized().dropLast())
+        return current == replacement ? nil : (existing.range, replacement)
     }
 
     private static func lines(for property: Property) -> [String] {

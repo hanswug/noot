@@ -1,7 +1,7 @@
 import Foundation
 
 /// What the vault already holds, for suggestions while editing Properties: note names for
-/// links, tags, and the keys and values other notes use — Obsidian's metadata cache, in small.
+/// links, tags, and the values other notes give each property — Obsidian's metadata cache, in small.
 struct VaultCatalog: Sendable, Equatable {
     struct Note: Sendable, Equatable, Hashable {
         /// The name a link uses: the file name without `.md`.
@@ -14,8 +14,6 @@ struct VaultCatalog: Sendable, Equatable {
     private(set) var notes: [Note] = []
     /// Tag → how many notes use it.
     private(set) var tags: [String: Int] = [:]
-    /// Property key → how many notes use it.
-    private(set) var keys: [String: Int] = [:]
     /// Property key → value → how many notes use it, for keys with text or list values.
     private(set) var values: [String: [String: Int]] = [:]
 
@@ -50,7 +48,6 @@ struct VaultCatalog: Sendable, Equatable {
         let located = Frontmatter.locate(in: source)
         if let frontmatter = located?.frontmatter {
             for property in frontmatter.properties {
-                keys[property.key, default: 0] += 1
                 let items: [String]
                 switch property.value {
                 case .text(let text): items = [text]
@@ -119,12 +116,6 @@ struct VaultCatalog: Sendable, Equatable {
     func suggestTags(_ query: String, excluding: [String] = [], limit: Int = 8) -> [String] {
         let skip = Set(excluding.map { $0.lowercased() })
         return Self.rank(tags, query: PropertyTag.normalized(query), limit: limit) { !skip.contains($0.lowercased()) }
-    }
-
-    /// Keys for "add property", most used first.
-    func suggestKeys(_ query: String, excluding: [String] = [], limit: Int = 8) -> [String] {
-        let skip = Set(excluding)
-        return Self.rank(keys, query: query, limit: limit) { !skip.contains($0) }
     }
 
     /// Values other notes give this key, e.g. every `status` in use.
