@@ -183,9 +183,10 @@ open ~/Applications/Noot.app
 The global double-tap needs Accessibility permission
 (menu → *Enable ⌘⌘ (Accessibility)…*); ⌥⌘N works without it.
 
-## Companion plugin
+## Plays well with
 
-Pair Noot with [Stream for Bases](https://github.com/hanswug/obsidian-bases-stream) to browse and edit your captured notes as a live stream inside Obsidian Bases (Desktop, iPad & iPhone).
+- **[Stream for Bases](https://github.com/hanswug/obsidian-bases-stream)** — browse and edit your captured notes as a live stream inside Obsidian Bases (Desktop, iPad & iPhone).
+- **[Obsidian Headless](https://help.obsidian.md/headless)** — run `ob sync --continuous` in the background so notes captured in Noot sync across your devices even when Obsidian isn't open.
 
 ## Credits
 
