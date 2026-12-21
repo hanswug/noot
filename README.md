@@ -4,8 +4,10 @@
 
 <h1 align="center">Noot for Obsidian</h1>
 
-<p align="center">A floating capture window that writes straight into an Obsidian vault.<br>
-Double-tap <kbd>⌘</kbd> anywhere, write, and it is a note in your vault — named, templated and filed the way Obsidian would.</p>
+<p align="center">Think <strong>Raycast Notes</strong> for your Mac — wired straight into your Obsidian vault.<br>
+Double-tap <kbd>⌘</kbd> anywhere, write, and it lands in your vault — named, templated, and filed the way Obsidian would.</p>
+
+<p align="center"><em>Fair warning: this is super opinionated around my own stream workflow, though you can override folders, templates, and shortcuts from the menu — or tweak the Swift source to your liking.</em></p>
 
 ---
 
@@ -63,7 +65,6 @@ how the vault fills it, never from its name, so a property you add to the templa
 just works. The YAML itself stays in the note, hidden; every change is written back in
 Obsidian's style and undoes with ⌘Z like typing. ⌘; jumps between the text and the card.
 Noot fills in values only: which properties exist is up to the template, and to Obsidian.
-The design is in [docs/PROPERTIES.md](docs/PROPERTIES.md).
 
 <p align="center">
   <img src="docs/properties.png" width="440" alt="A note with its Properties card: type, tags, relationships, source, a list and a checkbox">
@@ -179,46 +180,12 @@ cd noot
 open ~/Applications/Noot.app
 ```
 
-`swift test` runs the tests; they use temporary folders and never touch `~/Noot` or a vault.
 The global double-tap needs Accessibility permission
 (menu → *Enable ⌘⌘ (Accessibility)…*); ⌥⌘N works without it.
 
-### Code map
+## Companion plugin
 
-The Obsidian side is kept apart from the editor so it can be read, and tested, on its own:
-
-| Where | What |
-|---|---|
-| `Sources/Notes/Obsidian/ObsidianVault.swift` | Reading `.obsidian`, note and attachment locations, link style, finding embeds |
-| `Sources/Notes/Obsidian/ObsidianTemplate.swift` | Templates and Templater subset |
-| `Sources/Notes/Obsidian/MomentFormat.swift` | Moment.js date formats |
-| `Sources/Notes/Obsidian/NoteEmbed.swift` | Image embeds and frontmatter |
-| `Sources/Notes/Obsidian/Properties.swift` | Frontmatter: reading properties, writing back only what changed |
-| `Sources/Notes/Obsidian/PropertyTypes.swift` | Property types from `types.json` |
-| `Sources/Notes/Obsidian/VaultCatalog.swift` | Notes, tags and property values across the vault, for suggestions |
-| `Sources/Notes/UI/PropertiesPanel.swift` | The Properties card |
-| `Sources/Notes/UI/VaultContext.swift` | The editor's link to the vault: images, paste and drop, the catalog |
-| `Sources/VaultMenu.swift` | The *Obsidian Vault* menu |
-
-### Releasing
-
-Push a `v<version>` tag on `main`. The `release` workflow builds the app with that version,
-and publishes `Noot-<version>.zip` as a GitHub release, which is what installed copies update
-from:
-
-```sh
-git tag v0.2.0 && git push origin v0.2.0
-```
-
-### Staying in step with Noot
-
-The original project is the `upstream` remote:
-
-```sh
-git remote add upstream https://github.com/connect-kai/noot.git   # once
-git fetch upstream
-git merge upstream/main
-```
+Pair Noot with [Stream for Bases](https://github.com/hanswug/obsidian-bases-stream) to browse and edit your captured notes as a live stream inside Obsidian Bases (Desktop, iPad & iPhone).
 
 ## Credits
 
