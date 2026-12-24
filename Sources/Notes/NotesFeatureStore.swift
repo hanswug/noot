@@ -24,8 +24,7 @@ final class NotesFeatureStore {
         let title =
             summaries.first(where: { $0.id == activeID })?.title
             ?? URL(fileURLWithPath: activeID.rawValue).deletingPathExtension().lastPathComponent
-        // Tinycast treats the first visible line as the live note title. The
-        // filename remains the storage fallback for an empty note.
+        guard repository.showsFirstLine(title) else { return title }
         return NoteTitle.firstLine(of: source) ?? title
     }
     var activeFileURL: URL? { activeID.map(repository.fileURL(for:)) }
@@ -86,7 +85,12 @@ final class NotesFeatureStore {
     /// Moves to another folder once the open draft is saved where it was, then the new one lists.
     func relocate(to repository: NotesRepository) async {
         pendingRelocation = nil
-        guard repository.notesDirectory != notesDirectory else { return }
+        guard repository.notesDirectory != notesDirectory else {
+            // Same folder, but what counts as a unique note's name may have changed.
+            self.repository = repository
+            if isLoaded { _ = await reload() }
+            return
+        }
         guard await flush() else {
             pendingRelocation = repository
             return

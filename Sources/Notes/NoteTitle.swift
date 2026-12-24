@@ -28,11 +28,17 @@ enum NoteTitle {
         for (index, line) in markdown.lines.enumerated() {
             // Properties are metadata, never the note's title.
             if let frontmatter = markdown.frontmatter, frontmatter.contains(index) { continue }
+            guard !isEmbed(text.substring(with: line.contentRange)) else { continue }
             let title = visibleText(of: line, in: markdown, text: text)
             guard !title.isEmpty else { continue }
             return String(title.prefix(displayLimit))
         }
         return nil
+    }
+
+    /// A line that is only a picture or file, `![[scan.pdf]]` or `![](photo.png)`, says nothing.
+    private static func isEmbed(_ line: String) -> Bool {
+        line.range(of: #"^\s*(!\[\[[^\]]*\]\]|!\[[^\]]*\]\([^)]*\))\s*$"#, options: .regularExpression) != nil
     }
 
     /// The file name a standard note gives itself: its first heading, else its first line, less
@@ -46,7 +52,7 @@ enum NoteTitle {
             if let frontmatter = markdown.frontmatter, frontmatter.contains(index) { continue }
             let isHeading = if case .heading = line.kind { true } else { false }
             guard isHeading || firstLine == nil,
-                NoteEmbed.parse(line: text.substring(with: line.contentRange)) == nil,
+                !isEmbed(text.substring(with: line.contentRange)),
                 let name = fileName(fromLine: visibleText(of: line, in: markdown, text: text))
             else { continue }
             if isHeading { return name }

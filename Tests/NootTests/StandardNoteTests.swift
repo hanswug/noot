@@ -161,6 +161,35 @@ final class StandardNoteTests: XCTestCase {
         XCTAssertEqual(moved?.1.lastPathComponent, "Plan 2.md")
     }
 
+    func testUniqueNamesAreToldByTheFormat() {
+        func matches(_ name: String, _ format: String) -> Bool {
+            name.range(of: ObsidianVault.uniqueNamePattern(format: format), options: .regularExpression) != nil
+        }
+        for name in ["202612241328", "202601010101", "202612241328 2"] {
+            XCTAssertTrue(matches(name, "YYYYMMDDHHmm"), name)
+        }
+        for name in ["Project Atlas", "2026-12-24", "2026", "202612241328 Meeting", "20261224132800"] {
+            XCTAssertFalse(matches(name, "YYYYMMDDHHmm"), name)
+        }
+        XCTAssertTrue(matches("2 May 2026 9.05", "D MMMM YYYY H.mm"))
+        XCTAssertTrue(matches("Log 2026-12-24", "[Log] YYYY-MM-DD"))
+        XCTAssertFalse(matches("Plan 2026-12-24", "[Log] YYYY-MM-DD"), "literal words stay literal")
+    }
+
+    func testPickerTitles() async throws {
+        try write("Stream/202612241328.md", "![[scan.pdf]]\n![](photo.png)\nWhat it is about")
+        try write("Stream/202612241329.md", "![[photo.png|300]]")
+        try write("Stream/Atlas.md", "# Another heading")
+        let pattern = ObsidianVault.uniqueNamePattern(format: "YYYYMMDDHHmm")
+        let store = NotesFeatureStore(repository: NotesRepository(
+            notesDirectory: root.appendingPathComponent("Stream"),
+            showsFirstLine: { $0.range(of: pattern, options: .regularExpression) != nil }))
+        _ = await store.start()
+        XCTAssertEqual(Set(store.summaries.map(\.displayTitle)), ["What it is about", "202612241329", "Atlas"])
+        _ = await store.select(NoteID(rawValue: "Atlas.md"))
+        XCTAssertEqual(store.activeTitle, "Atlas", "the window says what the picker says")
+    }
+
     func testListsEveryFolderButHiddenOnes() throws {
         for path in ["Stream/a.md", "Projects/Atlas/b.md", ".obsidian/app.json", ".trash/c.md"] { try write(path, "{}") }
         XCTAssertEqual(ObsidianVault(root: root).folders(), ["", "Projects", "Projects/Atlas", "Stream"])

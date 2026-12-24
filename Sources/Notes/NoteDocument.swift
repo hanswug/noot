@@ -7,7 +7,7 @@ struct NoteID: RawRepresentable, Hashable, Sendable {
 struct NoteSummary: Identifiable, Sendable, Equatable {
     let id: NoteID
     let title: String
-    /// Stands in for `title` while the note is still unnamed; nil once the user names it.
+    /// Stands in for `title` for a unique or unnamed note; nil when the file name is the title.
     let firstLine: String?
     let modifiedAt: Date
 

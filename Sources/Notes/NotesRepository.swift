@@ -25,17 +25,22 @@ struct NotesRepository: Sendable {
 
     let notesDirectory: URL
     private let trashOperation: TrashOperation
+    /// Whether a file name says nothing, so the note goes by its first line: a unique note's
+    /// timestamp, or `Untitled`. Any other note goes by its file name, as in Obsidian.
+    let showsFirstLine: @Sendable (_ title: String) -> Bool
     /// A stream folder holds thousands of notes; only a changed file is read again for its title.
     private let firstLines = FirstLineCache()
 
     init(
         notesDirectory: URL,
+        showsFirstLine: @escaping @Sendable (String) -> Bool = { _ in true },
         trashOperation: @escaping TrashOperation = { url in
             try FileManager.default.trashItem(at: url, resultingItemURL: nil)
         }
     ) {
         self.notesDirectory = notesDirectory
         self.trashOperation = trashOperation
+        self.showsFirstLine = showsFirstLine
     }
 
     func list() throws(Failure) -> [NoteSummary] {
@@ -62,9 +67,7 @@ struct NotesRepository: Sendable {
                 return NoteSummary(
                     id: NoteID(rawValue: url.lastPathComponent),
                     title: title,
-                    // The visible title follows the first meaningful line for
-                    // every note; the filename is only the empty-note fallback.
-                    firstLine: firstLines.value(for: url, modifiedAt: values.contentModificationDate) {
+                    firstLine: !showsFirstLine(title) ? nil : firstLines.value(for: url, modifiedAt: values.contentModificationDate) {
                         firstLine(of: url)
                     },
                     modifiedAt: values.contentModificationDate ?? .distantPast)

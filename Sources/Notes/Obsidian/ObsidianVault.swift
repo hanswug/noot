@@ -243,6 +243,43 @@ struct ObsidianVault: Sendable, Equatable {
         }
     }
 
+    /// Matches names the unique-note format makes (`202612241328`, `202612241328 2`), whatever
+    /// folder they are in: the format's digits and words by shape, everything else as written.
+    static func uniqueNamePattern(format: String) -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC") ?? .current
+        // The shortest and the longest numbers a date gives: 1 January 01:01:01, 28 December 22:22:22.
+        let samples = [1_767_229_261, 1_798_496_542].map { (seconds: TimeInterval) in
+            runs(safeFileName(MomentFormat.string(
+                from: Date(timeIntervalSince1970: seconds), format: format, calendar: calendar)))
+        }
+        let aligned = samples[0].count == samples[1].count
+        let body = samples[1].enumerated().map { index, run -> String in
+            let other = aligned ? samples[0][index] : run
+            if run.first?.isNumber == true {
+                let lengths = [run.count, other.count].sorted()
+                return "\\d{\(lengths[0]),\(lengths[1])}"
+            }
+            if run.first?.isLetter == true, run != other { return "\\p{L}+" }
+            return NSRegularExpression.escapedPattern(for: run)
+        }
+        return "^" + body.joined() + "( \\d+)?$"
+    }
+
+    /// Splits into stretches of digits, letters and anything else.
+    private static func runs(_ text: String) -> [String] {
+        func sort(_ c: Character) -> Int { c.isNumber ? 0 : c.isLetter ? 1 : 2 }
+        var found: [String] = []
+        for character in text {
+            if let last = found.last?.last, sort(last) == sort(character) {
+                found[found.count - 1].append(character)
+            } else {
+                found.append(String(character))
+            }
+        }
+        return found
+    }
+
     /// Obsidian refuses these in file names; `/` would also make a folder.
     static func safeFileName(_ raw: String) -> String {
         let forbidden = CharacterSet(charactersIn: "/\\:*?\"<>|#^[]\0")

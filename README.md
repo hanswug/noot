@@ -82,7 +82,8 @@ Noot fills in values only: which properties exist is up to the template, and to 
   <img src="docs/properties.png" width="440" alt="A note with its Properties card: type, tags, relationships, source, a list and a checkbox">
 </p>
 
-Frontmatter never becomes a note's title in the note switcher — the first real line does.
+In the note picker, unique notes go by their first real line, never frontmatter or an image;
+every other note goes by its file name.
 
 **Links back to Obsidian.** `[[Wiki links]]` read as links and open in Obsidian. ⌥⌘O opens the
 note you are on in Obsidian.

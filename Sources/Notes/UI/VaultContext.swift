@@ -65,6 +65,16 @@ final class VaultContext {
         return value
     }
 
+    /// The notes folder, with unique and unnamed notes titled by their first line and the rest
+    /// by file name. Plain `~/Noot` has no unique notes, and titles everything by first line.
+    func makeRepository() -> NotesRepository {
+        guard let vault else { return NotesRepository(notesDirectory: notesDirectory) }
+        let pattern = ObsidianVault.uniqueNamePattern(format: vault.nameFormat(vault.readSettings()))
+        return NotesRepository(notesDirectory: notesDirectory) { title in
+            NoteTitle.isUnnamed(title) || title.range(of: pattern, options: .regularExpression) != nil
+        }
+    }
+
     // MARK: - Properties
 
     /// `.obsidian/types.json`, re-read at most every few seconds so a type set in Obsidian applies.

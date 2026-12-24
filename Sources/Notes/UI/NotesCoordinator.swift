@@ -35,7 +35,7 @@ final class NotesCoordinator {
     init() {
         let vault = VaultPreferences.load()
         VaultContext.shared.configure(vault)
-        store = NotesFeatureStore(repository: NotesRepository(notesDirectory: VaultContext.shared.notesDirectory))
+        store = NotesFeatureStore(repository: VaultContext.shared.makeRepository())
         self.vault = vault
         configureNoteCreation(for: vault)
         VaultContext.shared.onCatalogChanged = { [weak self] in self?.catalogRevision &+= 1 }
@@ -146,8 +146,8 @@ final class NotesCoordinator {
         VaultContext.shared.configure(vault)
         self.vault = vault
         configureNoteCreation(for: vault)
-        let directory = VaultContext.shared.notesDirectory
-        Task { await store.relocate(to: NotesRepository(notesDirectory: directory)) }
+        let repository = VaultContext.shared.makeRepository()
+        Task { await store.relocate(to: repository) }
     }
 
     private func configureNoteCreation(for vault: ObsidianVault?) {
