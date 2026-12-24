@@ -33,6 +33,9 @@ final class NoteTextView: NSTextView, InjectableTextView {
         return NoteFrontmatter.blockLength(in: storage.string as NSString) ?? 0
     }
 
+    /// What the count shows: the text written, not the YAML hidden above it.
+    var bodyLength: Int { max(0, (textStorage?.length ?? 0) - propertiesEnd) }
+
     /// The panel's edit: one undo step, the caret kept where it was in the body.
     @discardableResult
     func performPropertiesEdit(range: NSRange, replacement: String) -> Bool {

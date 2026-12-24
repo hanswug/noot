@@ -78,15 +78,14 @@ struct NotesView: View {
     private var formattingBand: some View {
         HStack(spacing: Theme.Spacing.md) {
             ViewThatFits(in: .horizontal) {
-                characterCount
+                // The inset goes with the count, so a narrow window gives the bar its full width.
+                characterCount.padding(.leading, Theme.Size.noteEditorInset)
                 Color.clear.frame(width: 0, height: 0)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             NoteFormattingBar()
                 .fixedSize()
         }
-        // Expanded, the bar needs the narrowest window's full width.
-        .padding(.leading, notes.isFormattingBarExpanded ? 0 : Theme.Size.noteEditorInset)
         .padding(.trailing, Theme.Spacing.md)
         .frame(minWidth: 0, maxWidth: .infinity, alignment: .trailing)
         .frame(height: Theme.Size.bottomBarHeight)

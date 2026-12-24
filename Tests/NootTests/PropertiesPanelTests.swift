@@ -173,6 +173,12 @@ final class PropertiesPanelTests: XCTestCase {
         XCTAssertEqual(view.selectedRange(), NSRange(location: end, length: (note as NSString).length - end), "⌘A selects the body")
     }
 
+    func testCharacterCountLeavesOutTheYAML() {
+        XCTAssertEqual(makeTextView(note).bodyLength, ("# Body\n" as NSString).length)
+        XCTAssertEqual(makeTextView("---\ntype:\n---\n").bodyLength, 0)
+        XCTAssertEqual(makeTextView("plain").bodyLength, 5)
+    }
+
     func testTypingCannotReachTheYAML() {
         let view = makeTextView(note)
         let end = view.propertiesEnd

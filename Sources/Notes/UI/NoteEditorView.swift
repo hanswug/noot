@@ -186,9 +186,9 @@ struct NoteEditorView: NSViewRepresentable {
             renderer.selectionDidChange()
         }
 
-        /// `NSTextStorage.length` is maintained by TextKit, so the counter costs nothing per edit.
+        /// `NSTextStorage.length` is maintained by TextKit, so only the short YAML block is read per edit.
         private func reportCharacterCount() {
-            parent.onCharacterCountChange(input, textView?.textStorage?.length ?? 0)
+            parent.onCharacterCountChange(input, textView?.bodyLength ?? 0)
         }
 
         /// With rendering off there is no parse to read, and the bar is hidden anyway.
