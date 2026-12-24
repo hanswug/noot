@@ -35,6 +35,48 @@ enum NoteTitle {
         return nil
     }
 
+    /// The file name a standard note gives itself: its first heading, else its first line, less
+    /// what a file name or an Obsidian link cannot hold. Nil while there is nothing to go by.
+    static func fileName(for source: String) -> String? {
+        let head = String(source.prefix(scanLimit))
+        let text = head as NSString
+        let markdown = NoteMarkdownParser.parse(head)
+        var firstLine: String?
+        for (index, line) in markdown.lines.enumerated() {
+            if let frontmatter = markdown.frontmatter, frontmatter.contains(index) { continue }
+            let isHeading = if case .heading = line.kind { true } else { false }
+            guard isHeading || firstLine == nil,
+                NoteEmbed.parse(line: text.substring(with: line.contentRange)) == nil,
+                let name = fileName(fromLine: visibleText(of: line, in: markdown, text: text))
+            else { continue }
+            if isHeading { return name }
+            firstLine = name
+        }
+        return firstLine
+    }
+
+    private static let fileNameLimit = 100
+
+    private static func fileName(fromLine line: String) -> String? {
+        let plain = line
+            .replacingOccurrences(of: #"\[\[[^\]|]*\|([^\]]*)\]\]"#, with: "$1", options: .regularExpression)
+            .components(separatedBy: CharacterSet(charactersIn: "[]")).joined()
+            .components(separatedBy: CharacterSet(charactersIn: "/\\:*?\"<>|#^").union(.controlCharacters))
+            .joined(separator: " ")
+        var name = ""
+        for word in plain.split(whereSeparator: \.isWhitespace) {
+            let next = name.isEmpty ? String(word) : name + " " + word
+            // File names are limited in bytes, which emoji and accents use up faster.
+            guard next.count <= fileNameLimit, next.utf8.count <= 200 else {
+                if name.isEmpty { name = String(word.prefix(40)) }
+                break
+            }
+            name = next
+        }
+        name = String(name.drop { $0 == "." || $0 == " " })
+        return name.isEmpty ? nil : name
+    }
+
     /// A line as it reads when rendered, with the setting on or off: syntax never titles a note.
     private static func visibleText(
         of line: NoteMarkdown.Line, in markdown: NoteMarkdown, text: NSString

@@ -49,6 +49,7 @@ struct NoteMarkdown: Sendable, Equatable {
     struct Inline: Sendable, Equatable {
         enum Kind: Sendable, Equatable {
             case strong, emphasis, strongEmphasis, strikethrough, code
+            case highlight(NoteHighlight)
             case link(destination: String)
             case autolink
         }

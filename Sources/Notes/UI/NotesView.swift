@@ -24,11 +24,12 @@ struct NotesView: View {
         HStack(spacing: 0) {
             Color.clear
                 .contentShape(Rectangle())
-                .overlay { NoteTitlebarDragRegion(onDoubleClick: notes.moveToTopRight) }
+                .overlay { NoteTitlebarDragRegion(onDoubleClick: notes.moveToTopRight, onMenu: notes.showSettingsMenu) }
+                // Between the traffic lights and the buttons, so neither ever covers it.
+                .overlay { title.padding(.leading, Theme.Size.noteTrafficLightInset + 56) }
             NoteTitlebarActions()
         }
         .frame(height: Theme.Size.noteTitlebar)
-        .overlay { title }
     }
 
     private var title: some View {
@@ -37,8 +38,7 @@ struct NotesView: View {
             .lineLimit(1)
             .truncationMode(.tail)
             .allowsHitTesting(false)
-        .padding(.horizontal, Theme.Size.noteTitleInset)
-        .frame(maxWidth: 320)
+            .padding(.horizontal, Theme.Spacing.md)
     }
 
     @ViewBuilder
@@ -85,7 +85,8 @@ struct NotesView: View {
             NoteFormattingBar()
                 .fixedSize()
         }
-        .padding(.leading, Theme.Size.noteEditorInset)
+        // Expanded, the bar needs the narrowest window's full width.
+        .padding(.leading, notes.isFormattingBarExpanded ? 0 : Theme.Size.noteEditorInset)
         .padding(.trailing, Theme.Spacing.md)
         .frame(minWidth: 0, maxWidth: .infinity, alignment: .trailing)
         .frame(height: Theme.Size.bottomBarHeight)
@@ -98,7 +99,7 @@ struct NotesView: View {
             Text("No Notes")
                 .font(Theme.Typography.rowTitle)
                 .foregroundStyle(Theme.Colors.textSecondary)
-            Button("Create Note", action: notes.createNote)
+            Button("Create Note") { notes.createNote() }
                 .buttonStyle(.plain)
                 .font(Theme.Typography.bar)
                 .padding(.horizontal, Theme.Spacing.xl)
@@ -125,10 +126,12 @@ struct NotesView: View {
 
 private struct NoteTitlebarDragRegion: NSViewRepresentable {
     let onDoubleClick: () -> Void
+    let onMenu: () -> Void
 
     func makeNSView(context: Context) -> NoteTitlebarDragView {
         let view = NoteTitlebarDragView()
         view.onDoubleClick = onDoubleClick
+        view.onMenu = onMenu
         return view
     }
     func updateNSView(_ view: NoteTitlebarDragView, context: Context) {
@@ -138,8 +141,15 @@ private struct NoteTitlebarDragRegion: NSViewRepresentable {
 
 private final class NoteTitlebarDragView: NSView {
     var onDoubleClick: (() -> Void)?
+    var onMenu: (() -> Void)?
+
+    override func rightMouseDown(with event: NSEvent) { onMenu?() }
 
     override func mouseDown(with event: NSEvent) {
+        if event.modifierFlags.contains(.control) {
+            onMenu?()
+            return
+        }
         if event.clickCount == 2 {
             onDoubleClick?()
             return
@@ -154,12 +164,21 @@ private struct NoteTitlebarActions: View {
 
     var body: some View {
         HStack(spacing: Theme.Spacing.xxs) {
-            action("plus", "Create Note", "Create Note  ⌘N", notes.createNote)
+            action("plus", "Create Note", notes.createNoteHelp) { notes.createNote() }
+                .contextMenu {
+                    if notes.vault != nil {
+                        Button("New Unique Note") { notes.createNote(.unique) }
+                        Button("New Standard Note") { notes.createNote(.standard) }
+                    }
+                }
             action("rectangle.stack", "Browse Notes", "Browse Notes  ⌘P", notes.searchNotes)
-            action("folder", "Open Notes Folder", "Open Notes Folder  ⌘O", notes.openNotesFolder)
-            if notes.vault != nil {
+            if notes.vault == nil {
+                action("folder", "Open Notes Folder", "Open Notes Folder  ⌘O", notes.openNotesFolder)
+            } else {
+                action("folder", "Change Folder", "\(notes.folderLabel) — Change Folder  ⇧⌘P", notes.toggleFolderPicker)
                 action("arrow.up.forward.app", "Open in Obsidian", "Open in Obsidian  ⌥⌘O", notes.openInObsidian)
             }
+            action("gearshape", "Settings", "Settings  ⌘,", notes.showSettingsMenu)
         }
         .padding(Theme.Spacing.xs)
         .frosted(in: Capsule())

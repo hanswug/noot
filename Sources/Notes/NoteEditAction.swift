@@ -2,7 +2,7 @@ import Foundation
 
 /// A Markdown-aware editing gesture the text view asks `NoteMarkdownEditing` to plan.
 enum NoteEditAction: Sendable, Equatable {
-    enum InlineStyle: Sendable, CaseIterable { case bold, italic, strikethrough, code }
+    enum InlineStyle: Sendable, CaseIterable { case bold, italic, strikethrough, highlight, code }
     enum ListStyle: Sendable { case bullet, ordered, task }
 
     case newline
@@ -10,6 +10,8 @@ enum NoteEditAction: Sendable, Equatable {
     case indent
     case outdent
     case toggleInline(InlineStyle)
+    /// Highlights in this colour, recolours a highlight, or removes one already in it.
+    case highlight(NoteHighlight)
     case toggleLink
     /// Level 0 turns the line back into a plain paragraph.
     case setHeading(level: Int)

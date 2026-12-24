@@ -27,6 +27,9 @@ struct NoteFormattingBar: View {
             symbol: "chevron.left.forwardslash.chevron.right", title: "Inline Code", shortcut: "⌘E",
             action: .toggleInline(.code)
         ) { $0.inlineStyles.contains(.code) },
+        Control(symbol: "highlighter", title: "Highlight", shortcut: "⇧⌘H", action: .toggleInline(.highlight)) {
+            $0.highlight != nil
+        },
         Control(symbol: "link", title: "Link", shortcut: "⌘K", action: .toggleLink) { $0.isLink }
     ]
 
@@ -53,9 +56,9 @@ struct NoteFormattingBar: View {
     var body: some View {
         let formatting = notes.formatting
         let isExpanded = notes.isFormattingBarExpanded
-        HStack(spacing: Theme.Spacing.sm) {
+        HStack(spacing: Theme.Spacing.xxs) {
             if isExpanded {
-                HStack(spacing: Theme.Spacing.sm) {
+                HStack(spacing: Theme.Spacing.xxs) {
                     NoteHeadingButton(
                         level: formatting.headingLevel, isOpen: notes.isHeadingMenuPresented,
                         action: notes.toggleHeadingMenu
@@ -78,11 +81,17 @@ struct NoteFormattingBar: View {
         .accessibilityLabel("Formatting")
     }
 
+    /// The highlighter opens its colours; ⇧⌘H is the quick way to the default one.
+    private func perform(_ action: NoteEditAction, _ formatting: NoteFormatting) {
+        guard action == .toggleInline(.highlight) else { return notes.format(action) }
+        NoteHighlightMenu.show(current: formatting.highlight) { notes.format(.highlight($0)) }
+    }
+
     private func group(_ controls: [Control], _ formatting: NoteFormatting) -> some View {
         HStack(spacing: Theme.Spacing.xxs) {
             ForEach(controls, id: \.title) { control in
                 let lit = control.isLit(formatting)
-                BarButton(isSelected: lit, isCompact: true, action: { notes.format(control.action) }) {
+                BarButton(isSelected: lit, isCompact: true, action: { perform(control.action, formatting) }) {
                     NoteBarGlyph(name: control.symbol)
                 }
                 .focusable(false)

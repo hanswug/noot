@@ -2450,7 +2450,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             action: #selector(toggleMenuBarItem),
             keyEquivalent: "")
         showMenuBar.target = self
-        showMenuBar.toolTip = "You can always reopen this menu by right-clicking Noot’s top toolbar"
+        showMenuBar.toolTip = "With the icon hidden, this menu is under the gear in Noot’s window, or ⌘,"
         menu.addItem(showMenuBar)
 
         let login = NSMenuItem(title: "Open at Login", action: #selector(toggleLoginItem(_:)), keyEquivalent: "")
@@ -2487,6 +2487,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.delegate = self
         refreshMenu(menu)
         return menu
+    }
+
+    /// The same menu as the menu-bar icon's, for when that is hidden. Never touches the icon.
+    func popUpSettingsMenu(at point: NSPoint) {
+        makeStatusMenu().popUp(positioning: nil, at: point, in: nil)
+    }
+
+    /// Opening Noot.app while it runs shows the window: the way back in without icon or shortcut.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        MainActor.assumeIsolated { notesCoordinator?.show() }
+        return false
     }
 
     @objc func toggleMenuBarItem() {

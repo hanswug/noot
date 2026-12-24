@@ -1,5 +1,14 @@
 import Foundation
 
+/// The two notes Obsidian can make: *Create new unique note*, named by the time, and *New note*,
+/// which in Noot takes its name from what is written in it.
+enum NewNoteKind: String, Sendable, CaseIterable {
+    case unique, standard
+
+    var other: NewNoteKind { self == .unique ? .standard : .unique }
+    var title: String { self == .unique ? "Unique Note" : "Standard Note" }
+}
+
 /// An Obsidian vault as Noot uses it: where unique notes go, how they are named, which template
 /// starts them and where attachments land. Everything defaults to what the vault's own
 /// `.obsidian` settings say, so Noot and Obsidian create the same notes.
@@ -12,14 +21,17 @@ struct ObsidianVault: Sendable, Equatable {
         var nameFormat: String?
         /// Vault-relative template path; an empty string means "no template".
         var templatePath: String?
+        /// The same, for standard notes.
+        var standardTemplatePath: String?
         /// Vault-relative attachments folder.
         var attachmentFolder: String?
 
-        init(noteFolder: String? = nil, nameFormat: String? = nil,
-             templatePath: String? = nil, attachmentFolder: String? = nil) {
+        init(noteFolder: String? = nil, nameFormat: String? = nil, templatePath: String? = nil,
+             standardTemplatePath: String? = nil, attachmentFolder: String? = nil) {
             self.noteFolder = noteFolder
             self.nameFormat = nameFormat
             self.templatePath = templatePath
+            self.standardTemplatePath = standardTemplatePath
             self.attachmentFolder = attachmentFolder
         }
     }
@@ -34,7 +46,10 @@ struct ObsidianVault: Sendable, Equatable {
         var templatesFolder: String?
         var templateDateFormat: String?
         var templateTimeFormat: String?
-        /// Files & links.
+        /// Files & links: where *New note* goes, and its default template (Obsidian 1.16).
+        var newFileLocation = "root"
+        var newFileFolder: String?
+        var newFileTemplate: String?
         var attachmentFolderPath: String?
         var useMarkdownLinks = false
         var newLinkFormat = "shortest"
@@ -45,8 +60,11 @@ struct ObsidianVault: Sendable, Equatable {
 
     let root: URL
     var overrides: Overrides
+    /// What ⌘N makes; ⇧⌘N makes the other. Noot's own choice, kept when overrides are dropped.
+    var defaultKind: NewNoteKind
 
-    init(root: URL, overrides: Overrides = Overrides()) {
+    init(root: URL, overrides: Overrides = Overrides(), defaultKind: NewNoteKind = .unique) {
+        self.defaultKind = defaultKind
         self.root = root.standardizedFileURL
         self.overrides = overrides
     }
@@ -70,6 +88,9 @@ struct ObsidianVault: Sendable, Equatable {
             settings.templateTimeFormat = templates["timeFormat"] as? String
         }
         if let app = json("app.json") {
+            settings.newFileLocation = app["newFileLocation"] as? String ?? "root"
+            settings.newFileFolder = app["newFileFolderPath"] as? String
+            settings.newFileTemplate = app["newFileTemplate"] as? String
             settings.attachmentFolderPath = app["attachmentFolderPath"] as? String
             settings.useMarkdownLinks = app["useMarkdownLinks"] as? Bool ?? false
             settings.newLinkFormat = app["newLinkFormat"] as? String ?? "shortest"
@@ -84,8 +105,37 @@ struct ObsidianVault: Sendable, Equatable {
 
     // MARK: - Resolution
 
+    /// The one folder Noot shows, where both kinds go: the folder chosen in Noot, else the one
+    /// Obsidian uses for the kind ⌘N makes.
     func noteFolderPath(_ settings: Settings) -> String {
-        Self.clean(overrides.noteFolder ?? settings.uniqueFolder ?? "")
+        Self.clean(overrides.noteFolder ?? obsidianNoteFolder(settings))
+    }
+
+    func obsidianNoteFolder(_ settings: Settings) -> String {
+        guard defaultKind == .standard else { return Self.clean(settings.uniqueFolder ?? "") }
+        switch settings.newFileLocation {
+        case "folder": return Self.clean(settings.newFileFolder ?? "")
+        // "Same folder as current file" has no answer before a note is open.
+        case "current": return Self.clean(settings.uniqueFolder ?? "")
+        default: return ""
+        }
+    }
+
+    /// Every folder in the vault, vault-relative and in path order, the root (`""`) first.
+    /// Hidden ones, like `.obsidian` and `.trash`, are not places for notes.
+    func folders() -> [String] {
+        let keys: [URLResourceKey] = [.isDirectoryKey, .isPackageKey]
+        guard let walker = FileManager.default.enumerator(
+            at: root, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles, .skipsPackageDescendants])
+        else { return [""] }
+        var found: [String] = []
+        for case let url as URL in walker {
+            guard let values = try? url.resourceValues(forKeys: Set(keys)), values.isDirectory == true,
+                  values.isPackage != true, let path = vaultPath(of: url)
+            else { continue }
+            found.append(path)
+        }
+        return [""] + found.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
     }
 
     func noteFolder(_ settings: Settings) -> URL { url(forVaultPath: noteFolderPath(settings), directory: true) }
@@ -96,8 +146,11 @@ struct ObsidianVault: Sendable, Equatable {
     }
 
     /// The template file, or nil for none. Obsidian stores the path with or without `.md`.
-    func templateURL(_ settings: Settings) -> URL? {
-        let raw = Self.clean(overrides.templatePath ?? settings.uniqueTemplate ?? "")
+    func templateURL(_ settings: Settings, for kind: NewNoteKind = .unique) -> URL? {
+        let raw = switch kind {
+        case .unique: Self.clean(overrides.templatePath ?? settings.uniqueTemplate ?? "")
+        case .standard: Self.clean(overrides.standardTemplatePath ?? settings.newFileTemplate ?? "")
+        }
         guard !raw.isEmpty else { return nil }
         var candidates = [raw, raw + ".md"]
         if let folder = settings.templatesFolder.map(Self.clean), !folder.isEmpty, !raw.hasPrefix(folder + "/") {
@@ -140,6 +193,25 @@ struct ObsidianVault: Sendable, Equatable {
     }
 
     // MARK: - New notes
+
+    /// A new note of either kind. A standard one starts as `Untitled` and names itself once
+    /// written, so a `{{title}}` in its template is left empty, ready to type.
+    func newNote(_ kind: NewNoteKind, at date: Date = Date(), calendar: Calendar = .current) -> NewNote {
+        guard kind == .standard else { return newNote(at: date, calendar: calendar) }
+        let settings = readSettings()
+        var note = NewNote(title: NoteTitle.untitled, source: "", caret: nil)
+        note.namesItself = true
+        guard let template = templateURL(settings, for: .standard),
+              let source = try? String(contentsOf: template, encoding: .utf8)
+        else { return note }
+        let rendered = ObsidianTemplate.render(
+            source, title: "", date: date, calendar: calendar,
+            dateFormat: settings.templateDateFormat, timeFormat: settings.templateTimeFormat,
+            folder: noteFolderPath(settings))
+        note.source = rendered.text
+        note.caret = rendered.caret
+        return note
+    }
 
     /// A new unique note: its name from the format, its body from the template.
     func newNote(at date: Date = Date(), calendar: Calendar = .current) -> NewNote {
@@ -255,10 +327,12 @@ struct ObsidianVault: Sendable, Equatable {
 
 /// What `create` writes for a new note, and where its caret starts.
 struct NewNote: Sendable, Equatable {
-    let title: String
-    let source: String
+    var title: String
+    var source: String
     /// UTF-16 offset for the caret; nil means the end of the note.
-    let caret: Int?
+    var caret: Int?
+    /// A standard note: its file is renamed after its heading or first line, once, on leaving it.
+    var namesItself = false
 }
 
 /// File names to URLs across the vault, for `![[name.png]]` embeds that do not say where.

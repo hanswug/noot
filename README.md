@@ -30,6 +30,18 @@ the vault, as unique notes, from my template, with attachments in my attachments
 in Obsidian: same folder, same name (`YYYYMMDDHHmm` or whatever format is set), same template.
 Two notes in one minute become `202612190745.md` and `202612190745 2.md`, never a clash.
 
+**Or standard notes, named by what you write.** The other kind of note starts as `Untitled` and
+takes its file name from its first heading, or its first line without one, when you leave it:
+switch notes or hide the window. That happens once, so links to the note keep working; rename it
+by hand in ⌘P any time. It starts from Obsidian's *Default template for new notes*. A setting
+picks which kind ⌘N makes, and ⇧⌘N always makes the other.
+
+**Goes to any folder.** ⇧⌘P lists every folder in the vault, searchable like the note picker.
+⏎ shows a folder and makes new notes there; ⌘⏎ files the note you are on into it.
+
+**Highlights in Obsidian's colours.** ⇧⌘H highlights (`==text==`); the highlighter in the
+formatting bar has Obsidian's six colours too, written the way Obsidian 1.16 does (`==🔴text==`).
+
 **Fills the template.** Core Templates variables — `{{title}}`, `{{date}}`, `{{time}}`,
 `{{date:FORMAT}}`, `{{time:FORMAT}}` — using the date and time formats set in Obsidian, and the
 everyday Templater tags:
@@ -90,14 +102,19 @@ stream without opening the window or touching the note you were on.
    ```
    Vault: Brain
    New notes in: 00 – Stream
-   Named: YYYYMMDDHHmm
-   Template: 90 – Templates/Stream.md
+   Unique notes named: YYYYMMDDHHmm
+   Unique note template: 90 – Templates/Stream.md
+   Standard note template: none
    Attachments in: 99 – Attachments
    ```
 
    If any of that is not what you expect, override it from the same menu: *Choose Notes
-   Folder…*, *Change Name Format…*, *Choose Template…*, *Choose Attachments Folder…*.
+   Folder…*, *Change Name Format…*, *Choose Unique Note Template…*,
+   *Choose Standard Note Template…*, *Choose Attachments Folder…*.
    *Use Obsidian's Settings* drops the overrides again.
+
+The same menu is under the gear in Noot's window, on ⌘, and on a right-click of the top bar, so
+the menu-bar icon can stay hidden. Opening Noot.app again also brings the window back.
 
 ### Where Noot reads Obsidian's settings
 
@@ -108,6 +125,7 @@ something, so a change made in Obsidian applies straight away.
 |---|---|---|
 | Unique note creator: folder, name format, template | `.obsidian/zk-prefixer.json` | `folder`, `format`, `template` |
 | Templates: folder, date and time formats | `.obsidian/templates.json` | `folder`, `dateFormat`, `timeFormat` |
+| New note: folder, default template | `.obsidian/app.json` | `newFileLocation`, `newFileFolderPath`, `newFileTemplate` |
 | Attachments location, link style | `.obsidian/app.json` | `attachmentFolderPath`, `useMarkdownLinks`, `newLinkFormat` |
 | Property types | `.obsidian/types.json` | `types` (read only — Noot never writes it) |
 
@@ -131,14 +149,18 @@ Overrides set in Noot are stored in Noot's preferences, never in the vault.
 |---|---|
 | double-tap ⌘ (configurable) or ⌥⌘N | Show / hide the window, from anywhere |
 | ⌥⌘C | Capture the clipboard as a new note, from anywhere |
-| ⌘N | New unique note |
+| ⌘N | New note, of the kind set in the menu (unique by default) |
+| ⇧⌘N | New note of the other kind |
 | ⌘P | Find a note by title or content |
+| ⇧⌘P | Change folder, or move this note (⌘⏎) |
+| ⌘, | Settings |
 | ⌥⌘O | Open this note in Obsidian |
 | ⌘O | Open the notes folder in Finder |
 | ⌘F | Find in note |
 | ⌘; | Move between the text and the Properties card |
 | ↑ ↓ ⏎, tab / ⇧tab, esc | In the card: choose a suggestion, next / previous value, back to the text |
 | ⌘B ⌘I ⌘E ⇧⌘X | Bold, italic, inline code, strikethrough |
+| ⇧⌘H | Highlight |
 | ⌘K | Link |
 | ⌥⌘1 / 2 / 3 / 0 | Heading 1–3 / plain text |
 | ⇧⌘8 / ⇧⌘7 / ⇧⌘9 | Bullet / numbered / task list |

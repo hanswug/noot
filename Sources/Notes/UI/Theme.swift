@@ -379,6 +379,39 @@ enum Colors {
             Color(nsColor: NSColor(name: nil) { $0.isDark ? dark : light })
         }
 
+        /// Obsidian's palette at its 30% highlight opacity; the default highlight is its yellow.
+        static func highlight(_ highlight: NoteHighlight) -> Color { highlights[highlight] ?? .clear }
+
+        private static let highlights: [NoteHighlight: Color] = Dictionary(
+            uniqueKeysWithValues: NoteHighlight.allCases.map { highlight in
+                let (dark, light) = highlightInk(highlight)
+                return (highlight, adaptive(
+                    dark: hex(dark).withAlphaComponent(0.3), light: hex(light).withAlphaComponent(0.3)))
+            })
+
+        /// The solid colour, for a menu's swatch.
+        static func highlightSwatch(_ highlight: NoteHighlight) -> NSColor {
+            let (dark, light) = highlightInk(highlight)
+            return NSColor(name: nil) { hex($0.isDark ? dark : light) }
+        }
+
+        private static func highlightInk(_ highlight: NoteHighlight) -> (dark: Int, light: Int) {
+            switch highlight {
+            case .red: (0xFB464C, 0xE93147)
+            case .orange: (0xE9973F, 0xEC7500)
+            case .plain, .yellow: (0xE0DE71, 0xE0AC00)
+            case .green: (0x44CF6E, 0x08B94E)
+            case .blue: (0x027AFF, 0x086DDD)
+            case .purple: (0xA882FF, 0x7852EE)
+            }
+        }
+
+        private static func hex(_ value: Int) -> NSColor {
+            NSColor(
+                srgbRed: CGFloat(value >> 16 & 0xFF) / 255, green: CGFloat(value >> 8 & 0xFF) / 255,
+                blue: CGFloat(value & 0xFF) / 255, alpha: 1)
+        }
+
         /// The alpha ramp, inverted: white ink over the dark surface, black ink over the light one.
         static func ramp(dark: Double, light: Double) -> Color {
             adaptive(dark: .srgbInk(1, alpha: dark), light: .srgbInk(0, alpha: light))

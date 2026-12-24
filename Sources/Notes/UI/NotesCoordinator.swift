@@ -20,6 +20,13 @@ final class NotesCoordinator {
     private var windowController: NotesWindowController?
     private var switcherController: NoteSwitcherWindowController?
     private var headingController: NoteHeadingMenuWindowController?
+    private var folderPickerController: NoteSwitcherWindowController?
+    private(set) var isFolderPickerPresented = false
+    private(set) var folderFocusRevision = 0
+    /// Every folder in the vault, read when the picker opens.
+    private(set) var allFolders: [String] = []
+    var folderSelection: String?
+    var folderQuery = "" { didSet { if folderQuery != oldValue { folderSelection = visibleFolders.first } } }
     let propertiesPanel = PropertiesPanelModel()
     /// Bumped when the vault catalog changes, so link chips and suggestions redraw.
     private(set) var catalogRevision = 0
@@ -32,9 +39,12 @@ final class NotesCoordinator {
         self.vault = vault
         configureNoteCreation(for: vault)
         VaultContext.shared.onCatalogChanged = { [weak self] in self?.catalogRevision &+= 1 }
+        store.onFileMoved = { VaultContext.shared.fileMoved(from: $0, to: $1, source: $2) }
+        store.onUnnamedChange = { VaultPreferences.setUnnamedNote($0?.path) }
         Task { [weak self] in
             guard let self else { return }
             _ = await store.start()
+            if let path = VaultPreferences.unnamedNote() { store.resumeUnnamed(URL(fileURLWithPath: path)) }
             if store.activeID == nil { _ = await store.create() }
         }
     }
@@ -142,7 +152,7 @@ final class NotesCoordinator {
 
     private func configureNoteCreation(for vault: ObsidianVault?) {
         if let vault {
-            store.noteFactory = { vault.newNote() }
+            store.noteFactory = { vault.newNote(vault.defaultKind) }
             store.discardsUntouchedNotes = VaultPreferences.discardsUntouchedNotes()
         } else {
             store.noteFactory = nil
@@ -166,15 +176,105 @@ final class NotesCoordinator {
         }
     }
 
-    /// Clipboard capture in vault mode: a new unique note holding the text, the open note untouched.
+    // MARK: - Folders
+
+    /// The folder Noot shows, as a vault path; `""` is the vault itself.
+    var currentFolder: String? {
+        guard let vault else { return nil }
+        return vault.noteFolderPath(VaultContext.shared.settings)
+    }
+
+    var folderLabel: String { currentFolder.map(folderName) ?? "~/Noot" }
+
+    func folderName(_ path: String) -> String {
+        path.isEmpty ? vault?.name ?? "Vault" : (path as NSString).lastPathComponent
+    }
+
+    var visibleFolders: [String] {
+        let query = folderQuery.trimmingCharacters(in: .whitespaces)
+        guard !query.isEmpty else { return allFolders }
+        return allFolders.compactMap { path -> (String, Int)? in
+            // A folder's own name counts for more than the path it sits under.
+            if let match = FuzzyMatch.match(query: query, candidate: folderName(path)) { return (path, match.score + 50) }
+            return FuzzyMatch.match(query: query, candidate: path).map { (path, $0.score) }
+        }
+        .sorted { $0.1 != $1.1 ? $0.1 > $1.1 : $0.0.count < $1.0.count }
+        .map(\.0)
+    }
+
+    func toggleFolderPicker() {
+        guard !isFolderPickerPresented else { return closeFolderPicker() }
+        guard let vault else { return }
+        closeSwitcher(focusEditor: false)
+        windowController?.endPropertyEditing()
+        folderQuery = ""
+        allFolders = [currentFolder ?? ""]
+        folderSelection = currentFolder
+        isFolderPickerPresented = true
+        if folderPickerController == nil {
+            folderPickerController = NoteSwitcherWindowController(
+                chords: [
+                    "\r": { [weak self] in self?.moveNoteToSelectedFolder() },
+                    "w": { [weak self] in self?.closeFolderPicker() }
+                ],
+                isPresented: { [weak self] in self?.isFolderPickerPresented == true },
+                dismiss: { [weak self] in self?.closeFolderPicker(focusEditor: $0) }
+            ) { FolderPickerView(onContentHeight: $0).environment(self) }
+        }
+        if let folderPickerController { windowController?.presentSwitcher(folderPickerController) }
+        folderFocusRevision &+= 1
+        Task {
+            allFolders = await Task.detached(priority: .userInitiated) { vault.folders() }.value
+            if folderSelection.map({ !visibleFolders.contains($0) }) ?? true { folderSelection = visibleFolders.first }
+        }
+    }
+
+    func closeFolderPicker(focusEditor: Bool = true) {
+        guard isFolderPickerPresented else { return }
+        isFolderPickerPresented = false
+        folderPickerController?.hide()
+        if focusEditor { windowController?.focusEditor() }
+    }
+
+    func moveFolderSelection(by offset: Int) {
+        let folders = visibleFolders
+        guard !folders.isEmpty else { return }
+        let index = folders.firstIndex { $0 == folderSelection } ?? 0
+        folderSelection = folders[(index + offset + folders.count) % folders.count]
+    }
+
+    /// Shows a folder, and makes new notes there, until another is chosen.
+    func showFolder(_ path: String) {
+        closeFolderPicker()
+        guard var vault, path != currentFolder else { return }
+        // Back in Obsidian's own folder there is nothing to override, so Noot follows it again.
+        vault.overrides.noteFolder = path == vault.obsidianNoteFolder(vault.readSettings()) ? nil : path
+        useVault(vault)
+    }
+
+    func moveNoteToSelectedFolder() {
+        if let folder = folderSelection { moveNote(to: folder) }
+    }
+
+    func moveNote(to path: String) {
+        guard let vault, hasActiveNote, path != currentFolder else { return NSSound.beep() }
+        closeFolderPicker()
+        Task {
+            if await !store.moveActiveNote(to: vault.url(forVaultPath: path, directory: true)) { NSSound.beep() }
+        }
+    }
+
+    /// Clipboard capture in vault mode: a new note holding the text, the open note untouched.
     func captureToNewNote(_ text: String) async -> Bool {
         guard let vault else { return false }
         let directory = VaultContext.shared.notesDirectory
         let created = await Task.detached(priority: .userInitiated) { () -> Bool in
-            let fresh = vault.newNote()
+            var fresh = vault.newNote(vault.defaultKind)
             let body = fresh.source as NSString
             let caret = min(fresh.caret ?? body.length, body.length)
             let source = body.replacingCharacters(in: NSRange(location: caret, length: 0), with: text)
+            // Complete as captured, so a standard note is named straight away.
+            if fresh.namesItself, let name = NoteTitle.fileName(for: source) { fresh.title = name }
             return (try? NotesRepository(notesDirectory: directory).create(title: fresh.title, source: source)) != nil
         }.value
         if created { _ = await store.reload() }
@@ -192,17 +292,34 @@ final class NotesCoordinator {
     }
     func hide() {
         closeSwitcher(focusEditor: false)
+        closeFolderPicker(focusEditor: false)
         closeHeadingMenu()
+        windowController?.endPropertyEditing()
         windowController?.hide(restoreFocus: true)
+        Task { await store.nameActiveNote() }
     }
     func toggle() {
         if windowController?.isVisible == true { hide() } else { show() }
     }
 
-    func createNote() {
+    /// Nil makes the kind set for ⌘N. Without a vault there is only one kind.
+    func createNote(_ kind: NewNoteKind? = nil) {
         windowController?.endPropertyEditing()
-        Task { _ = await store.create(); switcherSelection = store.activeID }
+        let vault = vault
+        let factory: (@Sendable () -> NewNote)? = vault.flatMap { vault in kind.map { kind in { vault.newNote(kind) } } }
+        Task { _ = await store.create(with: factory); switcherSelection = store.activeID }
     }
+
+    /// ⇧⌘N: whichever kind ⌘N does not make.
+    func createOtherNote() { createNote(vault?.defaultKind.other) }
+
+    var createNoteHelp: String {
+        guard let kind = vault?.defaultKind else { return "Create Note  ⌘N" }
+        return "\(kind.title)  ⌘N\n\(kind.other.title)  ⇧⌘N"
+    }
+
+    func showSettingsMenu() { windowController?.showSettingsMenu() }
+
     func updateSource(_ source: String) {
         store.updateSource(source)
         scheduleCatalogUpdate()
@@ -249,10 +366,20 @@ final class NotesCoordinator {
     }
 
     func searchNotes() {
+        closeFolderPicker(focusEditor: false)
         isSwitcherPresented = true
-        if switcherController == nil { switcherController = NoteSwitcherWindowController(coordinator: self) }
+        if switcherController == nil { switcherController = makeSwitcherController() }
         if let switcherController { windowController?.presentSwitcher(switcherController) }
         switcherFocusRevision &+= 1
+    }
+    private func makeSwitcherController() -> NoteSwitcherWindowController {
+        let dismiss: () -> Void = { [weak self] in self?.closeSwitcher() }
+        return NoteSwitcherWindowController(
+            // The note window is not key while this is up, so its dismissal chords have to work here.
+            chords: ["n": { [weak self] in self?.createNote() }, "w": dismiss, "p": dismiss],
+            isPresented: { [weak self] in self?.isSwitcherPresented == true },
+            dismiss: { [weak self] in self?.closeSwitcher(focusEditor: $0) }
+        ) { NoteSwitcherView(onContentHeight: $0).environment(self) }
     }
     func closeSwitcher(focusEditor: Bool = true) {
         isSwitcherPresented = false

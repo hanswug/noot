@@ -153,6 +153,22 @@ struct NotesRepository: Sendable {
         }
     }
 
+    /// Files the note into another folder, under its own name or the next free one there.
+    func move(id: NoteID, to folder: URL) throws(Failure) -> URL {
+        let candidate = fileURL(for: id)
+        return try mappedError(at: candidate) {
+            let sourceURL = try validatedFileURL(candidate)
+            return try NotesRepository(notesDirectory: folder).claimUniqueURL(
+                base: sourceURL.deletingPathExtension().lastPathComponent
+            ) { destination in
+                try coordinatedWrite(at: sourceURL, options: .forMoving) { coordinatedURL in
+                    try FileManager.default.moveItem(
+                        at: try validatedFileURL(coordinatedURL), to: destination)
+                }
+            }
+        }
+    }
+
     func trash(id: NoteID) throws(Failure) {
         let candidate = fileURL(for: id)
         try mappedError(at: candidate) {

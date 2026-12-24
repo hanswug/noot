@@ -82,7 +82,6 @@ final class NotesWindowController: NSObject, NSWindowDelegate {
         panel.setFrameOrigin(origin)
     }
 
-    /// The bar's buttons never take focus, but the editor is re-seated in case anything else did.
     /// The text as the editor holds it, ahead of the store's debounced copy.
     var editorSource: String? { editor?.string }
 
@@ -96,6 +95,15 @@ final class NotesWindowController: NSObject, NSWindowDelegate {
         panel.makeFirstResponder(nil)
     }
 
+    /// The menu-bar menu, dropped from the window's top right, under the gear.
+    func showSettingsMenu() {
+        guard let panel, panel.isVisible else { return }
+        let corner = NSPoint(x: panel.frame.maxX - 44, y: panel.frame.maxY - Theme.Size.noteTitlebar)
+        // Next turn: a menu tracks modally, and the click or chord that asked for it must finish first.
+        DispatchQueue.main.async { (NSApp.delegate as? AppDelegate)?.popUpSettingsMenu(at: corner) }
+    }
+
+    /// The bar's buttons never take focus, but the editor is re-seated in case anything else did.
     func format(_ action: NoteEditAction) {
         guard let panel, panel.isVisible, let editor else { return }
         if panel.firstResponder !== editor { panel.makeFirstResponder(editor) }
@@ -231,6 +239,11 @@ final class NotesWindowController: NSObject, NSWindowDelegate {
             "o": { [weak coordinator] in coordinator?.openNotesFolder() },
             "f": { [weak self] in self?.editor?.find(.showFindInterface) },
             "w": { [weak panel] in panel?.performClose(nil) }
+        ]
+        panel.commandChords[","] = { [weak self] in self?.showSettingsMenu() }
+        panel.shiftCommandChords = [
+            "n": { [weak coordinator] in coordinator?.createOtherNote() },
+            "p": { [weak coordinator] in coordinator?.toggleFolderPicker() }
         ]
         panel.optionCommandChords = [
             "t": { [weak coordinator] in coordinator?.toggleFormattingBar() },

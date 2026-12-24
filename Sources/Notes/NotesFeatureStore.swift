@@ -40,6 +40,14 @@ final class NotesFeatureStore {
     /// The note `create` made and the source it was made with, until it is edited or left.
     @ObservationIgnored private var freshNote: (id: NoteID, source: String)?
 
+    /// A standard note that has not taken its name from its text yet.
+    @ObservationIgnored private(set) var unnamedNote: NoteID? {
+        didSet { if unnamedNote != oldValue { onUnnamedChange?(unnamedNote.map(repository.fileURL(for:))) } }
+    }
+    @ObservationIgnored var onUnnamedChange: ((URL?) -> Void)?
+    /// A note's file got another name or folder: where it was, where it is, and its text.
+    @ObservationIgnored var onFileMoved: ((_ from: URL, _ to: URL, _ source: String) -> Void)?
+
     private var repository: NotesRepository
     private let loadSelection: @Sendable () -> NoteID?
     private let saveSelection: @Sendable (NoteID?) -> Void
@@ -84,7 +92,8 @@ final class NotesFeatureStore {
             return
         }
         cancelSearch()
-        await discardUntouchedNote(leavingFor: nil)
+        await leaveActiveNote(for: nil)
+        unnamedNote = nil
         self.repository = repository
         notesDirectory = repository.notesDirectory
         guard isLoaded else { return }
@@ -136,16 +145,16 @@ final class NotesFeatureStore {
     }
 
     @discardableResult
-    func create() async -> Bool {
+    func create(with custom: (@Sendable () -> NewNote)? = nil) async -> Bool {
         guard await flush() else { return false }
         cancelSearch()
-        await discardUntouchedNote(leavingFor: nil)
+        await leaveActiveNote(for: nil)
         let repository = repository
-        let factory = noteFactory
+        let factory = custom ?? noteFactory
         let result = await detached {
             let fresh = factory?() ?? NewNote(title: NoteTitle.untitled, source: "", caret: nil)
             let document = try repository.create(title: fresh.title, source: fresh.source)
-            return (document, try repository.list(), fresh.caret)
+            return (document, try repository.list(), fresh.caret, fresh.namesItself)
         } recover: {
             repository.notesDirectory
         }
@@ -154,6 +163,7 @@ final class NotesFeatureStore {
             apply(payload.0, summaries: payload.1)
             initialCaret = payload.2 ?? (payload.0.source as NSString).length
             if factory != nil { freshNote = (payload.0.id, payload.0.source) }
+            unnamedNote = payload.3 ? payload.0.id : nil
             return true
         case .failure(let failure):
             publish(.operation(failure))
@@ -189,7 +199,7 @@ final class NotesFeatureStore {
         guard await flush() else { return false }
         guard permitsApply() else { return false }
         cancelSearch()
-        await discardUntouchedNote(leavingFor: id)
+        await leaveActiveNote(for: id)
         let repository = repository
         let result = await detached {
             try repository.load(id)
@@ -221,15 +231,74 @@ final class NotesFeatureStore {
         switch result {
         case .success(let payload):
             summaries = payload.1
+            // Named now, by hand or by its text: from here on the name stays.
+            if id == unnamedNote { unnamedNote = nil }
+            if id == freshNote?.id { freshNote = nil }
             if id == activeID {
                 activeID = payload.0
                 saveSelection(payload.0)
+                if payload.0 != id {
+                    onFileMoved?(repository.fileURL(for: id), repository.fileURL(for: payload.0), source)
+                }
             }
             return payload.0
         case .failure(let failure):
             publish(.operation(failure))
             return nil
         }
+    }
+
+    /// Files the open note into another folder; the newest note left here opens in its place.
+    @discardableResult
+    func moveActiveNote(to folder: URL) async -> Bool {
+        guard await flush() else { return false }
+        await nameActiveNote()
+        guard let id = activeID else { return false }
+        cancelSearch()
+        let repository = repository
+        let source = source
+        let result = await detached {
+            let destination = try repository.move(id: id, to: folder)
+            let summaries = try repository.list()
+            return (destination, try summaries.first.map { try repository.load($0.id) }, summaries)
+        } recover: {
+            repository.fileURL(for: id)
+        }
+        switch result {
+        case .success(let payload):
+            freshNote = nil
+            if id == unnamedNote { unnamedNote = nil }
+            apply(payload.1, summaries: payload.2)
+            onFileMoved?(repository.fileURL(for: id), payload.0, source)
+            return true
+        case .failure(let failure):
+            publish(.operation(failure))
+            return false
+        }
+    }
+
+    /// Picks up a standard note left unnamed when Noot last quit.
+    func resumeUnnamed(_ file: URL) {
+        let id = NoteID(rawValue: file.lastPathComponent)
+        guard repository.fileURL(for: id).standardizedFileURL == file.standardizedFileURL,
+            summaries.contains(where: { $0.id == id })
+        else { return onUnnamedChange?(nil) ?? () }
+        unnamedNote = id
+    }
+
+    /// Gives a standard note the name its text suggests. Once: links to it survive later edits.
+    func nameActiveNote() async {
+        guard let id = unnamedNote, id == activeID else { return }
+        // Still only the template: its heading is not this note's name.
+        if let fresh = freshNote, fresh.id == id, fresh.source == source { return }
+        guard let name = NoteTitle.fileName(for: source) else { return }
+        _ = await rename(id, to: name)
+    }
+
+    private func leaveActiveNote(for next: NoteID?) async {
+        guard next == nil || next != activeID else { return }
+        await nameActiveNote()
+        await discardUntouchedNote(leavingFor: next)
     }
 
     @discardableResult
@@ -248,6 +317,7 @@ final class NotesFeatureStore {
         switch result {
         case .success(let payload):
             cancelSearch()
+            if id == unnamedNote { unnamedNote = nil }
             // An empty collection is a legal resting state; only creating brings a note back.
             if replacesActive {
                 apply(payload.0, summaries: payload.1)
@@ -397,7 +467,10 @@ final class NotesFeatureStore {
         } recover: {
             repository.fileURL(for: fresh.id)
         }
-        if case .success(let summaries) = result { self.summaries = summaries }
+        if case .success(let summaries) = result {
+            self.summaries = summaries
+            if fresh.id == unnamedNote { unnamedNote = nil }
+        }
     }
 
     private func apply(_ document: NoteDocument?, summaries: [NoteSummary]) {

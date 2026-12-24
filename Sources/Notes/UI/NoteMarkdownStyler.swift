@@ -205,6 +205,8 @@ enum NoteMarkdownStyler {
                 runs.append((inline.contentRange, [.font: font]))
             case .strikethrough:
                 runs.append((inline.contentRange, [.strikethroughStyle: NSUnderlineStyle.single.rawValue]))
+            case .highlight(let highlight):
+                runs.append((inline.contentRange, [.backgroundColor: color(Theme.Colors.highlight(highlight))]))
             case .code:
                 let codeFont = NoteMarkdownTypography.inlineCode(matching: font)
                 if isRevealed { markerLook[.font] = codeFont }

@@ -45,16 +45,28 @@ extension AppDelegate {
         info("Vault: \(vault.name)" + (vault.looksLikeVault ? "" : "  (no .obsidian folder)"))
         let folder = vault.noteFolderPath(settings)
         info("New notes in: \(folder.isEmpty ? "vault root" : folder)" + mark(overrides.noteFolder != nil))
-        info("Named: \(vault.nameFormat(settings))" + mark(overrides.nameFormat != nil))
+        info("Unique notes named: \(vault.nameFormat(settings))" + mark(overrides.nameFormat != nil))
         let template = vault.templateURL(settings).flatMap { vault.vaultPath(of: $0) }
-        info("Template: \(template ?? "none")" + mark(overrides.templatePath != nil))
+        info("Unique note template: \(template ?? "none")" + mark(overrides.templatePath != nil))
+        let standard = vault.templateURL(settings, for: .standard).flatMap { vault.vaultPath(of: $0) }
+        info("Standard note template: \(standard ?? "none")" + mark(overrides.standardTemplatePath != nil))
         let attachments = vault.attachmentFolder(settings, forNoteIn: vault.noteFolder(settings))
         info("Attachments in: \(vault.vaultPath(of: attachments) ?? "vault root")" + mark(overrides.attachmentFolder != nil))
         submenu.addItem(.separator())
 
+        for kind in NewNoteKind.allCases {
+            add("⌘N Makes a \(kind.title)", #selector(chooseNewNoteKind(_:)), state: vault.defaultKind == kind ? .on : .off)
+            submenu.items.last?.representedObject = kind.rawValue
+            submenu.items.last?.toolTip = kind == .unique
+                ? "Named by the time, like Obsidian’s Create new unique note"
+                : "Named after its first heading or line when you leave it"
+        }
+        submenu.addItem(.separator())
+
         add("Choose Notes Folder…", #selector(chooseVaultNotesFolder))
         add("Change Name Format…", #selector(chooseVaultNameFormat))
-        add("Choose Template…", #selector(chooseVaultTemplate))
+        add("Choose Unique Note Template…", #selector(chooseVaultTemplate))
+        add("Choose Standard Note Template…", #selector(chooseStandardTemplate))
         add("Choose Attachments Folder…", #selector(chooseVaultAttachmentFolder))
         add("Use Obsidian’s Settings", #selector(resetVaultOverrides), enabled: overrides != .init())
         submenu.addItem(.separator())
@@ -111,7 +123,7 @@ extension AppDelegate {
             "Choose your Obsidian vault — the folder that contains .obsidian.",
             directories: true, startingAt: currentVault?.root)
         else { return }
-        let vault = ObsidianVault(root: url)
+        let vault = ObsidianVault(root: url, defaultKind: currentVault?.defaultKind ?? .unique)
         if !vault.looksLikeVault {
             let alert = NSAlert()
             alert.messageText = "“\(url.lastPathComponent)” has no .obsidian folder"
@@ -139,16 +151,29 @@ extension AppDelegate {
         applyVault(vault)
     }
 
-    @objc func chooseVaultTemplate() {
+    @objc func chooseNewNoteKind(_ sender: NSMenuItem) {
+        guard var vault = currentVault, let raw = sender.representedObject as? String,
+              let kind = NewNoteKind(rawValue: raw) else { return }
+        vault.defaultKind = kind
+        applyVault(vault)
+    }
+
+    @objc func chooseVaultTemplate() { chooseTemplate(for: .unique) }
+    @objc func chooseStandardTemplate() { chooseTemplate(for: .standard) }
+
+    private func chooseTemplate(for kind: NewNoteKind) {
         guard var vault = currentVault else { return }
         let settings = vault.readSettings()
-        let start = vault.templateURL(settings)?.deletingLastPathComponent()
+        let start = vault.templateURL(settings, for: kind)?.deletingLastPathComponent()
             ?? settings.templatesFolder.map { vault.url(forVaultPath: $0, directory: true) } ?? vault.root
-        guard let url = pick("Choose the template for new notes.", directories: false,
+        guard let url = pick("Choose the template for new \(kind.title.lowercased())s.", directories: false,
                              startingAt: start, allowedExtensions: ["md"]),
               let path = vaultPath(url, in: vault)
         else { return }
-        vault.overrides.templatePath = path
+        switch kind {
+        case .unique: vault.overrides.templatePath = path
+        case .standard: vault.overrides.standardTemplatePath = path
+        }
         applyVault(vault)
     }
 

@@ -109,6 +109,13 @@ final class VaultContext {
         onCatalogChanged?()
     }
 
+    /// A renamed or moved note is suggested under its new name at once, not after the next scan.
+    func fileMoved(from old: URL, to new: URL, source: String) {
+        guard let vault else { return }
+        if let path = vault.vaultPath(of: old) { catalog.remove(path: path) }
+        updateCatalog(file: new, source: source)
+    }
+
     // MARK: - Images
 
     struct ResolvedImage {

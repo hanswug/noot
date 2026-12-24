@@ -15,6 +15,7 @@ enum NoteMarkdownEditing {
         case .indent: return document.indent(selection)
         case .outdent: return document.outdent(selection)
         case .toggleInline(let style): return document.toggleInline(style, in: selection)
+        case .highlight(let color): return document.highlight(color, in: selection)
         case .toggleLink: return document.toggleLink(in: selection)
         case .setHeading(let level): return document.setHeading(level, in: selection)
         case .toggleList(let style): return document.toggleList(style, in: selection)
@@ -231,6 +232,18 @@ enum NoteMarkdownEditing {
             return wrap(trimmed, style, caret: nil)
         }
 
+        func highlight(_ color: NoteHighlight, in selection: NSRange) -> NoteEditPlan? {
+            guard case let (line, range)? = styledLine(for: selection) else { return nil }
+            if let span = removableSpan(.highlight, at: range, in: line) {
+                guard span.kind != .highlight(color) else { return unwrap(span, .highlight, selection: range) }
+                return plan(
+                    [Edit(range: span.markerRanges[0], replacement: "==" + color.marker)], selection: range)
+            }
+            let target = range.length > 0 ? trimmingWhitespace(range) : word(at: range.location, in: line)
+            guard range.length == 0 || target.length > 0 else { return nil }
+            return wrap(target, .highlight, caret: range.length > 0 ? nil : range.location, color: color)
+        }
+
         func toggleLink(in selection: NSRange) -> NoteEditPlan? {
             guard case let (line, range)? = styledLine(for: selection) else { return nil }
             let enclosing = removableLink(at: range, in: line)
@@ -310,7 +323,7 @@ enum NoteMarkdownEditing {
 
         /// An empty range inserts the pair; `caret` keeps its place in the text when one is given.
         private func wrap(
-            _ range: NSRange, _ style: NoteEditAction.InlineStyle, caret: Int?
+            _ range: NSRange, _ style: NoteEditAction.InlineStyle, caret: Int?, color: NoteHighlight = .plain
         ) -> NoteEditPlan {
             let inner = text.substring(with: range)
             var open = Self.delimiter(for: style)
@@ -319,6 +332,7 @@ enum NoteMarkdownEditing {
                 open = "`` "
                 close = " ``"
             }
+            open += color.marker
             let shift = open.utf16.count
             let selection =
                 caret.map { NSRange(location: $0 + shift, length: 0) }
@@ -464,6 +478,9 @@ enum NoteMarkdownEditing {
                     NoteEditAction.InlineStyle.allCases.filter {
                         removableSpan($0, at: range, in: line) != nil
                     })
+                if case .highlight(let color)? = removableSpan(.highlight, at: range, in: line)?.kind {
+                    result.highlight = color
+                }
                 result.isLink = removableLink(at: range, in: line) != nil
             }
             return result
@@ -654,6 +671,7 @@ enum NoteMarkdownEditing {
             case .bold: "**"
             case .italic: "_"
             case .strikethrough: "~~"
+            case .highlight: "=="
             case .code: "`"
             }
         }
@@ -663,7 +681,7 @@ enum NoteMarkdownEditing {
         ) -> Bool {
             switch (kind, style) {
             case (.strong, .bold), (.strongEmphasis, .bold), (.emphasis, .italic),
-                (.strongEmphasis, .italic), (.strikethrough, .strikethrough), (.code, .code):
+                (.strongEmphasis, .italic), (.strikethrough, .strikethrough), (.highlight, .highlight), (.code, .code):
                 true
             default:
                 false

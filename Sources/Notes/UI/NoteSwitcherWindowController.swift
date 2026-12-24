@@ -1,15 +1,25 @@
 import AppKit
 import SwiftUI
 
-/// A child window of the note panel, so it tracks its host's every move and can still outgrow it.
+/// The note picker's and the folder picker's window: a child of the note panel, so it tracks its host's every move and can still outgrow it.
 @MainActor
 final class NoteSwitcherWindowController: NSObject, NSWindowDelegate {
-    private unowned let coordinator: NotesCoordinator
+    private let chords: [String: () -> Void]
+    private let isPresented: () -> Bool
+    /// Takes whether the editor gets the keyboard back.
+    private let dismiss: (Bool) -> Void
+    private let content: (_ onContentHeight: @escaping (CGFloat) -> Void) -> AnyView
     private var panel: NotesPanel?
     private var height = Theme.Size.noteSwitcher.height
 
-    init(coordinator: NotesCoordinator) {
-        self.coordinator = coordinator
+    init(
+        chords: [String: () -> Void], isPresented: @escaping () -> Bool, dismiss: @escaping (Bool) -> Void,
+        content: @escaping (_ onContentHeight: @escaping (CGFloat) -> Void) -> some View
+    ) {
+        self.chords = chords
+        self.isPresented = isPresented
+        self.dismiss = dismiss
+        self.content = { AnyView(content($0)) }
     }
 
     func show(under host: NSWindow) {
@@ -33,16 +43,15 @@ final class NoteSwitcherWindowController: NSObject, NSWindowDelegate {
 
     /// Closes like a popover; focus stays where the click landed.
     func windowDidResignKey(_ notification: Notification) {
-        guard coordinator.isSwitcherPresented else { return }
-        coordinator.closeSwitcher(focusEditor: false)
+        guard isPresented() else { return }
+        dismiss(false)
     }
 
     // MARK: - Private
 
     private func ensurePanel() -> NotesPanel {
         if let panel { return panel }
-        let root = NoteSwitcherView { [weak self] in self?.resize(toContentHeight: $0) }
-            .environment(coordinator)
+        let root = content { [weak self] in self?.resize(toContentHeight: $0) }
         let hosting = NSHostingView(rootView: root)
         hosting.sizingOptions = []
         let panel = NotesPanel(
@@ -51,15 +60,8 @@ final class NoteSwitcherWindowController: NSObject, NSWindowDelegate {
             styleMask: .borderless,
             acceptsMain: false)
         panel.delegate = self
-        let dismiss: () -> Void = { [weak coordinator] in coordinator?.closeSwitcher() }
-        panel.onEscape = dismiss
-        panel.onDeleteChord = { [weak coordinator] in coordinator?.handleDeleteShortcut() ?? false }
-        // The note window is not key while this is up, so its dismissal chords have to work here.
-        panel.commandChords = [
-            "n": { [weak coordinator] in coordinator?.createNote() },
-            "w": dismiss,
-            "p": dismiss
-        ]
+        panel.onEscape = { [weak self] in self?.dismiss(true) }
+        panel.commandChords = chords
         self.panel = panel
         return panel
     }

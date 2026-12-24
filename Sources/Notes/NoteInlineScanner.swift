@@ -23,7 +23,7 @@ struct NoteInlineScanner {
     private static func mayStartInline(_ unit: UInt16) -> Bool {
         switch unit {
         case Unit.asterisk, Unit.underscore, Unit.tilde, Unit.backtick, Unit.openBracket,
-            Unit.backslash, Unit.colon:
+            Unit.backslash, Unit.colon, Unit.equals:
             true
         default:
             false
@@ -190,7 +190,7 @@ struct NoteInlineScanner {
         units[start..<content.upperBound].firstIndex { $0 != unit } ?? content.upperBound
     }
 
-    // MARK: - Emphasis and strikethrough
+    // MARK: - Emphasis, strikethrough and highlight
 
     private struct DelimiterRun {
         let marker: UInt16
@@ -207,7 +207,7 @@ struct NoteInlineScanner {
         while index < content.upperBound {
             let marker = units[index]
             guard !blocked[index - content.lowerBound],
-                marker == Unit.asterisk || marker == Unit.underscore || marker == Unit.tilde
+                marker == Unit.asterisk || marker == Unit.underscore || Self.isPair(marker)
             else {
                 index += 1
                 continue
@@ -217,7 +217,7 @@ struct NoteInlineScanner {
                 end += 1
             }
             defer { index = end }
-            if marker == Unit.tilde, end - index != 2 { continue }
+            if Self.isPair(marker), end - index != 2 { continue }
 
             let before = index > content.lowerBound ? units[index - 1] : nil
             let after = end < content.upperBound ? units[end] : nil
@@ -236,9 +236,22 @@ struct NoteInlineScanner {
                 let openerIndex = openers.lastIndex(where: { $0.marker == marker })
             {
                 var opener = openers[openerIndex]
-                let use = marker == Unit.tilde ? 2 : min(opener.length, run.length, 3)
+                let use = Self.isPair(marker) ? 2 : min(opener.length, run.length, 3)
                 let open = (opener.end - use)..<opener.end
                 let close = run.start..<(run.start + use)
+                if marker == Unit.equals {
+                    // The colour's circle is syntax too, so it hides with the `==` it follows.
+                    let (color, length) = NoteHighlight.read(units[open.upperBound..<close.lowerBound])
+                    let opening = open.lowerBound..<(open.upperBound + length)
+                    found.append(
+                        NoteMarkdown.Inline(
+                            kind: .highlight(color), range: NSRange(open.lowerBound..<close.upperBound),
+                            contentRange: NSRange(opening.upperBound..<close.lowerBound),
+                            markerRanges: [NSRange(opening), NSRange(close)]))
+                    openers.removeSubrange(openerIndex..<openers.count)
+                    run.start += use
+                    continue
+                }
                 found.append(
                     NoteMarkdown.Inline(
                         kind: Self.emphasisKind(marker: marker, length: use),
@@ -258,6 +271,9 @@ struct NoteInlineScanner {
         }
         return found
     }
+
+    /// `~~` and `==` only ever count as exactly two.
+    private static func isPair(_ marker: UInt16) -> Bool { marker == Unit.tilde || marker == Unit.equals }
 
     private static func emphasisKind(marker: UInt16, length: Int) -> NoteMarkdown.Inline.Kind {
         guard marker != Unit.tilde else { return .strikethrough }
