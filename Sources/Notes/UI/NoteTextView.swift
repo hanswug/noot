@@ -119,6 +119,11 @@ final class NoteTextView: NSTextView, InjectableTextView {
     }()
     private var hasFinder = false
 
+    /// A match can be in text that is drawn as something else, so it shows its source.
+    var isShowingFindMatch: Bool {
+        hasFinder && selectedRange().length > 0 && enclosingScrollView?.isFindBarVisible == true
+    }
+
     override func performTextFinderAction(_ sender: Any?) {
         guard let tag = (sender as? NSValidatedUserInterfaceItem)?.tag,
             let action = NSTextFinder.Action(rawValue: tag)
@@ -211,13 +216,46 @@ final class NoteTextView: NSTextView, InjectableTextView {
     }
 
     override func insertTab(_ sender: Any?) {
-        guard !perform(.indent) else { return }
+        guard !moveBetweenCells(forward: true), !perform(.indent) else { return }
         super.insertTab(sender)
     }
 
     override func insertBacktab(_ sender: Any?) {
-        guard !perform(.outdent) else { return }
+        guard !moveBetweenCells(forward: false), !perform(.outdent) else { return }
         super.insertBacktab(sender)
+    }
+
+    /// Tab and ⇧Tab in a table: the next or previous cell; Tab after the last one adds a row.
+    private func moveBetweenCells(forward: Bool) -> Bool {
+        guard rendersMarkdown, let markdown = editing?.markdown,
+            let line = markdown.lineIndex(at: selectedRange().location),
+            let table = markdown.table(containing: line)
+        else { return false }
+        let caret = selectedRange().location
+        let cells = table.lines.filter { $0 != table.delimiterLine }.flatMap { markdown.cellRanges(line: $0) }
+        // From the delimiter line, Tab goes down into the first row and ⇧Tab up into the header.
+        let current = cells.lastIndex { $0.location <= caret } ?? 0
+        let next = current + (forward ? 1 : -1)
+        if cells.indices.contains(next) {
+            setSelectedRange(cells[next])
+            scrollRangeToVisible(cells[next])
+        } else if forward {
+            let end = NSMaxRange(markdown.lines[table.lines.upperBound].contentRange)
+            let row = "\n|" + String(repeating: "  |", count: table.alignments.count)
+            performEdit(
+                NoteEditPlan(
+                    range: NSRange(location: end, length: 0), replacement: row,
+                    selection: NSRange(location: end + 3, length: 0)))
+        }
+        return true
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        let widthChanged = newSize.width != frame.width
+        super.setFrameSize(newSize)
+        guard widthChanged else { return }
+        // Next turn: restyling inside a layout pass would lay the text out from within itself.
+        DispatchQueue.main.async { [weak self] in self?.editing?.widthChanged() }
     }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
@@ -386,14 +424,54 @@ final class NoteTextView: NSTextView, InjectableTextView {
     override func mouseDown(with event: NSEvent) {
         guard rendersMarkdown else { return super.mouseDown(with: event) }
         guard !toggleTask(atContainerPoint: containerPoint(for: event)) else { return }
+        guard !clickTable(event) else { return }
         isDragSelecting = true
         super.mouseDown(with: event)
         isDragSelecting = false
         editing?.dragSelectionEnded()
     }
 
+    /// A drawn table row under a point, the point from the row's top left, and its line's start.
+    func tableRow(atContainerPoint point: CGPoint) -> (row: NoteTableRow, local: CGPoint, start: Int)? {
+        guard let content = textContentStorage,
+            let fragment = textLayoutManager?.textLayoutFragment(for: point) as? NoteBlockLayoutFragment,
+            case .table(let row) = fragment.decoration.shape,
+            fragment.layoutFragmentFrame.minY...fragment.layoutFragmentFrame.maxY ~= point.y
+        else { return nil }
+        let start = content.offset(from: content.documentRange.location, to: fragment.rangeInElement.location)
+        return (row, CGPoint(x: point.x, y: point.y - fragment.layoutFragmentFrame.minY), start)
+    }
+
+    /// Where a click on a drawn table puts the caret: the end of that cell's source.
+    func tableCaret(atContainerPoint point: CGPoint) -> Int? {
+        guard let hit = tableRow(atContainerPoint: point), !hit.row.cells.isEmpty else { return nil }
+        let cells = hit.row.cells[...hit.row.column(at: hit.local.x)]
+        return cells.last { $0.source != nil }?.source.map { hit.start + NSMaxRange($0) }
+    }
+
+    /// The source under a drawn cell has no width to click in, so a click is matched to its cell:
+    /// a link opens, anything else starts editing there. A drag still selects as usual.
+    private func clickTable(_ event: NSEvent) -> Bool {
+        let point = containerPoint(for: event)
+        guard event.clickCount == 1, !event.modifierFlags.contains(.shift),
+            let caret = tableCaret(atContainerPoint: point),
+            window?.nextEvent(matching: [.leftMouseUp, .leftMouseDragged])?.type == .leftMouseUp
+        else { return false }
+        if let hit = tableRow(atContainerPoint: point), let link = hit.row.link(at: hit.local) {
+            _ = delegate?.textView?(self, clickedOnLink: link, at: caret)
+            return true
+        }
+        window?.makeFirstResponder(self)
+        setSelectedRange(NSRange(location: caret, length: 0))
+        return true
+    }
+
     override func mouseMoved(with event: NSEvent) {
         super.mouseMoved(with: event)
+        if let hit = tableRow(atContainerPoint: containerPoint(for: event)) {
+            (hit.row.link(at: hit.local) == nil ? NSCursor.iBeam : .pointingHand).set()
+            return
+        }
         guard rendersMarkdown, checkboxLine(atContainerPoint: containerPoint(for: event)) != nil else {
             return
         }

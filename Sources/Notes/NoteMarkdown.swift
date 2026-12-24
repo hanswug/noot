@@ -66,6 +66,44 @@ struct NoteMarkdown: Sendable, Equatable {
     let lines: [Line]
     /// Line index ranges of fenced blocks, open line through close line (or last line if unclosed).
     let fenceBlocks: [ClosedRange<Int>]
+    /// Every GFM table: its header line, delimiter line and rows.
+    struct Table: Sendable, Equatable {
+        enum Alignment: Sendable, Equatable { case leading, center, trailing }
+
+        let lines: ClosedRange<Int>
+        let alignments: [Alignment]
+
+        var delimiterLine: Int { lines.lowerBound + 1 }
+    }
+
+    var tables: [Table] = []
+
+    /// Tables are in line order, so this is a binary search like `lineIndex(at:)`.
+    func table(containing line: Int) -> Table? {
+        var low = 0
+        var high = tables.count
+        while low < high {
+            let middle = (low + high) / 2
+            if tables[middle].lines.upperBound < line { low = middle + 1 } else { high = middle }
+        }
+        return low < tables.count && tables[low].lines.contains(line) ? tables[low] : nil
+    }
+
+    /// Where each cell's text is, without the spaces around it; an empty cell is a caret's place.
+    func cellRanges(line: Int) -> [NSRange] {
+        guard lines.indices.contains(line), let cells = NoteMarkdownParser.tableCells(of: lines[line], in: units)
+        else { return [] }
+        return cells.map { cell in
+            let text = cell.drop(while: NoteMarkdownParser.Unit.isSpaceOrTab)
+            guard !text.isEmpty else {
+                return NSRange(location: min(cell.startIndex + 1, cell.endIndex), length: 0)
+            }
+            var end = text.endIndex
+            while NoteMarkdownParser.Unit.isSpaceOrTab(units[end - 1]) { end -= 1 }
+            return NSRange(text.startIndex..<end)
+        }
+    }
+
     /// The leading YAML block, also listed in `fenceBlocks` so it draws like one.
     var frontmatter: ClosedRange<Int>? = nil
 

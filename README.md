@@ -68,6 +68,11 @@ linked where it is, not copied.
 `![](photo.png)` renders as the picture. Put the caret on it to see and edit the source.
 Embeds that do not say where the file is are found anywhere in the vault, by name.
 
+**Draws tables.** A Markdown table reads as a table: columns sized to their content and wrapped
+to the window, aligned, with bold, code, links and highlights in the cells. Click a cell to edit
+it, and that table turns back into Markdown; tab and ⇧tab move between cells, and tab after the
+last one adds a row.
+
 **Fills in Properties.** A note's frontmatter shows as a card above the text, one row per
 property its template made, edited the way Obsidian's Properties editor does: tag chips, link
 chips that open in Obsidian, checkboxes, dates, numbers. As you type it suggests what the vault

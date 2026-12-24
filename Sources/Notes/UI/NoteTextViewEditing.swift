@@ -9,4 +9,10 @@ protocol NoteTextViewEditing: AnyObject {
     func focusChanged()
     func appearanceChanged()
     func dragSelectionEnded()
+    /// The text got wider or narrower.
+    func widthChanged()
+}
+
+extension NoteTextViewEditing {
+    func widthChanged() {}
 }

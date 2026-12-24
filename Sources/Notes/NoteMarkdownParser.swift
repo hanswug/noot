@@ -58,9 +58,10 @@ enum NoteMarkdownParser {
                     level: 0))
             indents.append(0)
         }
+        let (tabled, tables) = tabled(lines, units: units)
         return NoteMarkdown(
-            units: units, lines: leveled(tabled(lines, units: units), indents: indents),
-            fenceBlocks: fenceBlocks, frontmatter: frontmatterEnd.map { 0...$0 })
+            units: units, lines: leveled(tabled, indents: indents),
+            fenceBlocks: fenceBlocks, tables: tables, frontmatter: frontmatterEnd.map { 0...$0 })
     }
 
     /// The line index of the `---` that closes a frontmatter block opened on the first line.
@@ -159,8 +160,11 @@ enum NoteMarkdownParser {
     }
 
     /// A header row, a delimiter row with as many cells, then every following row with a pipe.
-    private static func tabled(_ lines: [NoteMarkdown.Line], units: [UInt16]) -> [NoteMarkdown.Line] {
+    private static func tabled(
+        _ lines: [NoteMarkdown.Line], units: [UInt16]
+    ) -> ([NoteMarkdown.Line], [NoteMarkdown.Table]) {
         var result = lines
+        var tables: [NoteMarkdown.Table] = []
         var index = 0
         while index + 1 < lines.count {
             guard lines[index].kind == .paragraph, lines[index + 1].kind == .paragraph,
@@ -183,13 +187,14 @@ enum NoteMarkdownParser {
                     kind: .table, range: line.range, contentRange: line.contentRange, markerRange: nil,
                     checkboxRange: nil, level: 0)
             }
+            tables.append(NoteMarkdown.Table(lines: index...(end - 1), alignments: delimiter.map(alignment)))
             index = end
         }
-        return result
+        return (result, tables)
     }
 
     /// A row's cells split on unescaped pipes, outer pipes dropped; nil for a line with no pipe.
-    private static func tableCells(of line: NoteMarkdown.Line, in units: [UInt16]) -> [ArraySlice<UInt16>]? {
+    static func tableCells(of line: NoteMarkdown.Line, in units: [UInt16]) -> [ArraySlice<UInt16>]? {
         let content = units[line.contentRange.location..<NSMaxRange(line.contentRange)]
         var row = content.drop(while: Unit.isSpaceOrTab)
         while let last = row.last, Unit.isSpaceOrTab(last) { row = row.dropLast() }
@@ -214,6 +219,12 @@ enum NoteMarkdownParser {
         if row.first == Unit.pipe { cells.removeFirst() }
         if row.last == Unit.pipe, row.count > 1 { cells.removeLast() }
         return cells
+    }
+
+    private static func alignment(_ cell: ArraySlice<UInt16>) -> NoteMarkdown.Table.Alignment {
+        let marks = cell.filter { !Unit.isSpaceOrTab($0) }
+        guard marks.last == Unit.colon else { return .leading }
+        return marks.first == Unit.colon ? .center : .trailing
     }
 
     private static func isDelimiterCell(_ cell: ArraySlice<UInt16>) -> Bool {

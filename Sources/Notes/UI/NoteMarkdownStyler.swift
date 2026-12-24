@@ -23,8 +23,8 @@ enum NoteMarkdownStyler {
         .font: NoteMarkdownTypography.hidden,
         .foregroundColor: NSColor.clear
     ]
-    /// The frontmatter's lines: kept in the text, but with no height, ink or decoration.
-    private static let hiddenFrontmatter: Attributes = [
+    /// The frontmatter's lines, and a drawn table's `|---|`: kept in the text, but with no height, ink or decoration.
+    private static let collapsed: Attributes = [
         .font: NoteMarkdownTypography.hidden,
         .foregroundColor: NSColor.clear,
         .paragraphStyle: paragraph {
@@ -53,7 +53,7 @@ enum NoteMarkdownStyler {
     ) -> LineStyle {
         // Properties are edited in the panel above the text; their YAML never shows here.
         if let frontmatter = markdown.frontmatter, frontmatter.contains(index) {
-            return LineStyle(base: hiddenFrontmatter, runs: [])
+            return LineStyle(base: collapsed, runs: [])
         }
         let line = markdown.lines[index]
         var base = literal
@@ -128,6 +128,19 @@ enum NoteMarkdownStyler {
             base[.noteBlockDecoration] = decoration(
                 .rule, fill: Theme.Colors.separator, ink: Theme.Colors.separator)
         case .table:
+            if !isRevealed, let table = markdown.table(containing: index) {
+                guard index != table.delimiterLine else { return LineStyle(base: collapsed, runs: []) }
+                if let row = tableRows(table, in: markdown, text: text)[index] {
+                    base = hidden
+                    base[.paragraphStyle] = paragraph {
+                        $0.minimumLineHeight = row.lineHeight
+                        $0.maximumLineHeight = row.lineHeight
+                    }
+                    base[.noteBlockDecoration] = decoration(
+                        .table(row), fill: Theme.Colors.border, ink: Theme.Colors.cardFill)
+                    return LineStyle(base: base, runs: [])
+                }
+            }
             base[.font] = NoteMarkdownTypography.codeBlock
             base[.paragraphStyle] = tableRow
         case .fenceOpen, .fenceClose, .code:
@@ -150,6 +163,113 @@ enum NoteMarkdownStyler {
         return LineStyle(base: base, runs: runs)
     }
 
+    // MARK: - Tables
+
+    private struct TableKey: Hashable {
+        let source: String
+        let width: CGFloat
+    }
+
+    /// A table is laid out as a whole but styled line by line, so its rows are kept between lines.
+    private static var tableCache: [TableKey: [Int: NoteTableRow]] = [:]
+
+    /// The table's drawn rows by line index.
+    private static func tableRows(
+        _ table: NoteMarkdown.Table, in markdown: NoteMarkdown, text: NSString
+    ) -> [Int: NoteTableRow] {
+        let first = table.lines.lowerBound
+        let span = NSUnionRange(markdown.lines[first].range, markdown.lines[table.lines.upperBound].range)
+        let key = TableKey(source: text.substring(with: span), width: VaultContext.shared.availableWidth)
+        let relative: [Int: NoteTableRow]
+        if let cached = tableCache[key] {
+            relative = cached
+        } else {
+            let lines = table.lines.filter { $0 != table.delimiterLine }
+            let cells = lines.map { line in
+                tableCells(line, table: table, in: markdown, text: text, isHeader: line == first)
+            }
+            let rows = NoteTableLayout.rows(cells: cells, columns: table.alignments.count, width: key.width)
+            relative = Dictionary(uniqueKeysWithValues: zip(lines.map { $0 - first }, rows))
+            if tableCache.count > 24 { tableCache.removeAll() }
+            tableCache[key] = relative
+        }
+        return Dictionary(uniqueKeysWithValues: relative.map { ($0.key + first, $0.value) })
+    }
+
+    /// A short row gets empty cells and a long one loses its extras, as GFM has it.
+    private static func tableCells(
+        _ index: Int, table: NoteMarkdown.Table, in markdown: NoteMarkdown, text: NSString, isHeader: Bool
+    ) -> [NoteTableRow.Cell] {
+        let start = markdown.lines[index].range.location
+        let ranges = markdown.cellRanges(line: index)
+        return table.alignments.enumerated().map { column, alignment in
+            guard column < ranges.count else { return NoteTableRow.Cell(text: NSAttributedString(), source: nil) }
+            let range = ranges[column]
+            return NoteTableRow.Cell(
+                text: cellText(range, alignment: alignment, in: markdown, text: text, isHeader: isHeader),
+                source: NSRange(location: range.location - start, length: range.length))
+        }
+    }
+
+    /// A cell as it reads: the same inline styles as a paragraph, with the syntax taken out.
+    private static func cellText(
+        _ range: NSRange, alignment: NoteMarkdown.Table.Alignment, in markdown: NoteMarkdown, text: NSString,
+        isHeader: Bool
+    ) -> NSAttributedString {
+        let font = isHeader ? NoteMarkdownTypography.tableHeader : NoteMarkdownTypography.tableCell
+        let result = NSMutableAttributedString(string: text.substring(with: range), attributes: [
+            .font: font, .foregroundColor: color(Theme.Colors.noteText)
+        ])
+        let inlines = NoteInlineScanner(units: markdown.units).inlines(in: range.location..<NSMaxRange(range))
+        let runs = inlineRuns(inlines, lineFont: font, text: text, isRevealed: false)
+            + wikiLinkRuns(in: range, text: text, skipping: inlines, isRevealed: false)
+        for run in runs {
+            result.addAttributes(run.attributes, range: NSRange(location: run.range.location - range.location, length: run.range.length))
+        }
+        let whole = NSRange(location: 0, length: result.length)
+        // Collected first: the text must not change under the enumeration.
+        var syntax: [NSRange] = []
+        var links: [NSRange] = []
+        result.enumerateAttributes(in: whole) { attributes, run, _ in
+            if (attributes[.font] as? NSFont)?.pointSize ?? 1 < 0.1 {
+                syntax.append(run)
+            } else if attributes[.link] != nil {
+                links.append(run)
+            }
+        }
+        for run in links { result.addAttribute(.foregroundColor, value: NSColor.linkColor, range: run) }
+        for run in syntax.reversed() { result.deleteCharacters(in: run) }
+        // `\|` is how a pipe gets into a cell, and `<br>` how a line break does.
+        for (pattern, replacement) in [(#"\\([!-/:-@\[-`{-~])"#, "$1"), (#"(?i)\s*<br\s*/?>\s*"#, "\n")] {
+            guard let expression = try? NSRegularExpression(pattern: pattern) else { continue }
+            let matches = expression.matches(in: result.string, range: NSRange(location: 0, length: result.length))
+            for match in matches.reversed() {
+                // Code keeps its backslashes, but a pipe has to be escaped even there.
+                let font = result.attribute(.font, at: match.range.location, effectiveRange: nil) as? NSFont
+                if font?.isFixedPitch == true, !result.mutableString.substring(with: match.range).hasSuffix("|") { continue }
+                let written = expression.replacementString(
+                    for: match, in: result.string, offset: 0, template: replacement)
+                result.replaceCharacters(in: match.range, with: written)
+            }
+        }
+        let all = NSRange(location: 0, length: result.length)
+        result.addAttribute(.paragraphStyle, value: paragraph {
+            $0.alignment = switch alignment {
+            case .leading: .natural
+            case .center: .center
+            case .trailing: .right
+            }
+        }, range: all)
+        // Drawn by the fragment, which has no appearance to resolve a dynamic colour with.
+        for key in [NSAttributedString.Key.foregroundColor, .backgroundColor] {
+            result.enumerateAttribute(key, in: all) { value, run, _ in
+                guard let dynamic = value as? NSColor, let pinned = NSColor(cgColor: dynamic.cgColor) else { return }
+                result.addAttribute(key, value: pinned, range: run)
+            }
+        }
+        return NSAttributedString(attributedString: result)
+    }
+
     /// Clear but full-size, so the line keeps the height its revealed source needs.
     private static let hiddenEmbedSource: Attributes = [
         .font: NoteMarkdownTypography.body,
@@ -158,7 +278,7 @@ enum NoteMarkdownStyler {
 
     // MARK: - Wiki links
 
-    private static let wikiLink = try! NSRegularExpression(pattern: #"(!?)\[\[([^\[\]|]+?)(\|[^\[\]]*)?\]\]"#)
+    private static let wikiLink = try! NSRegularExpression(pattern: #"(!?)\[\[([^\[\]|]+?)(\\?\|[^\[\]]*)?\]\]"#)
 
     /// `[[Note]]` and `[[Note|alias]]` read as links that open in Obsidian; the brackets hide
     /// until the caret is on the line, as in Obsidian's live preview.
@@ -177,7 +297,7 @@ enum NoteMarkdownStyler {
             let target = match.range(at: 2)
             let alias = match.range(at: 3)
             let label = alias.location != NSNotFound
-                ? NSRange(location: alias.location + 1, length: alias.length - 1) : target
+                ? aliasLabel(alias, in: text) : target
             let name = text.substring(with: target).trimmingCharacters(in: .whitespaces)
             var look: Attributes = [.foregroundColor: NSColor.linkColor]
             if !isRevealed, let url = VaultContext.shared.obsidianURL(forLink: name) { look[.link] = url }
@@ -189,6 +309,12 @@ enum NoteMarkdownStyler {
             runs.append((closing, hidden))
         }
         return runs
+    }
+
+    /// The alias without its `|`, which a table cell has to write as `\|`.
+    private static func aliasLabel(_ alias: NSRange, in text: NSString) -> NSRange {
+        let bar = text.character(at: alias.location) == NoteMarkdownParser.Unit.backslash ? 2 : 1
+        return NSRange(location: alias.location + bar, length: alias.length - bar)
     }
 
     // MARK: - Inlines
@@ -353,6 +479,7 @@ enum NoteMarkdownStyler {
     /// Pinned colours belong to one appearance, so a change to it has to drop them.
     static func invalidateColors() {
         resolved.removeAll(keepingCapacity: true)
+        tableCache.removeAll()
     }
 
     private static var resolved: [Color: NSColor] = [:]

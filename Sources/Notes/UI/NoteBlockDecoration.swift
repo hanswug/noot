@@ -18,6 +18,8 @@ final class NoteBlockDecoration: NSObject, Sendable {
         case task(level: Int, checked: Bool)
         /// An embedded picture drawn above the line's (usually hidden) `![[…]]` source.
         case image(url: URL, width: CGFloat, height: CGFloat)
+        /// A table row, drawn in place of its hidden source.
+        case table(NoteTableRow)
     }
 
     let shape: Shape

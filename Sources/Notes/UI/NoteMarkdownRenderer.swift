@@ -76,7 +76,12 @@ final class NoteMarkdownRenderer: NSObject, @MainActor NSTextStorageDelegate {
         let oldLines = old.lineIndexes(intersecting: edit.old)
         let newLines = markdown.lineIndexes(intersecting: edit.new)
         revealed = NoteRevealPolicy.shifted(revealed, editedOldLines: oldLines, editedNewLines: newLines)
-        apply(restyleScope(old: old, oldLines: oldLines, newLines: newLines))
+        var scope = restyleScope(old: old, oldLines: oldLines, newLines: newLines)
+        // One cell can change every column's width.
+        for table in markdown.tables where scope.intersects(integersIn: table.lines) {
+            scope.insert(integersIn: table.lines)
+        }
+        apply(scope)
     }
 
     /// The edited lines and one on each side, widened over later lines whose kind or depth changed.
@@ -142,16 +147,30 @@ final class NoteMarkdownRenderer: NSObject, @MainActor NSTextStorageDelegate {
 
     // MARK: - Styling
 
+    private var styledWidth: CGFloat = 0
+
+    /// A table is laid out for one width, so a resized window lays it out again.
+    func widthDidChange() {
+        guard isEnabled, !isStyling, !markdown.tables.isEmpty, let width = textView?.textContainer?.size.width,
+            width != styledWidth
+        else { return }
+        syncSource()
+        var rows = IndexSet()
+        for table in markdown.tables { rows.insert(integersIn: table.lines) }
+        apply(rows.subtracting(revealed))
+    }
+
     private func nextRevealed() -> IndexSet {
         guard let textView else { return [] }
         return NoteRevealPolicy.revealedLines(
-            selection: textView.selectedRange(), markdown: markdown, isFocused: textView.isFocused)
+            selection: textView.selectedRange(), markdown: markdown, isFocused: textView.isFocused || textView.isShowingFindMatch)
     }
 
     private func apply(_ indexes: IndexSet) {
         guard let textView, let text = textView.textStorage?.mutableString else { return }
         if let width = textView.textContainer?.size.width, width > 0, width < 100_000 {
             VaultContext.shared.availableWidth = width
+            styledWidth = width
         }
         for range in indexes.rangeView where range.lowerBound < markdown.lines.count {
             let lines = range.clamped(to: markdown.lines.indices)

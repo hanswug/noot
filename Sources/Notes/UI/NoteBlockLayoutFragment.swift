@@ -54,6 +54,11 @@ final class NoteBlockLayoutFragment: NSTextLayoutFragment {
             drawBox(level: level, checked: checked, left: left, top: point.y, in: context)
         case .image(let url, let width, let height):
             drawImage(url, size: CGSize(width: width, height: height), left: left, top: point.y, in: context)
+        case .table(let row):
+            MainActor.assumeIsolated {
+                row.draw(
+                    at: CGPoint(x: left, y: point.y), border: decoration.fill, headerFill: decoration.ink, in: context)
+            }
         }
     }
 

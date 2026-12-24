@@ -9,6 +9,9 @@ enum NoteMarkdownTypography {
     static let heading3 = NSFont.systemFont(ofSize: size(.title2), weight: .semibold)
     static let inlineCode = NSFont.monospacedSystemFont(ofSize: body.pointSize, weight: .regular)
     static let codeBlock = NSFont.monospacedSystemFont(ofSize: body.pointSize - 1, weight: .regular)
+    /// A step down from the text, so more of a table fits a small window.
+    static let tableCell = NSFont.systemFont(ofSize: body.pointSize - 1)
+    static let tableHeader = NSFont.systemFont(ofSize: body.pointSize - 1, weight: .semibold)
     /// Small enough that a hidden marker leaves no visible gap, while staying a real glyph run.
     static let hidden = NSFont.systemFont(ofSize: 0.01)
 

@@ -182,6 +182,10 @@ struct NoteEditorView: NSViewRepresentable {
             renderer.reset()
         }
 
+        func widthChanged() {
+            renderer.widthDidChange()
+        }
+
         func dragSelectionEnded() {
             renderer.selectionDidChange()
         }
