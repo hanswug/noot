@@ -26,4 +26,4 @@ jobs:
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
           gh release create "$GITHUB_REF_NAME" "Noot-$VERSION.zip" \
-            --title "Noot $VERSION" --generate-notes
+            --title "Noot for Obsidian $VERSION" --generate-notes
