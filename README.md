@@ -175,7 +175,7 @@ Overrides set in Noot are stored in Noot's preferences, never in the vault.
 | esc / ⌘W | Hide the window |
 
 Typing `[] ` at the start of a line makes a task; click a checkbox to tick it. The opening
-shortcut, the double-tap modifier, the menu-bar icon and open-at-login are in the menu-bar menu.
+shortcut, the double-tap modifier, the text size (12, 14, 16 or 18), the menu-bar icon and open-at-login are in the menu-bar menu.
 
 ## Install
 

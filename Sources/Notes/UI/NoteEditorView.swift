@@ -73,6 +73,13 @@ struct NoteEditorView: NSViewRepresentable {
                 // A pasted picture or a finished vault scan can turn an embed line into an image.
                 center.addObserver(forName: .nootEmbedsChanged, object: nil, queue: .main) { [weak self] _ in
                     Task { @MainActor in self?.renderer.reset() }
+                },
+                center.addObserver(forName: .nootTextSizeChanged, object: nil, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated {
+                        self?.renderer.reset()
+                        // The placeholder of an empty note has no text to restyle.
+                        self?.textView?.needsDisplay = true
+                    }
                 }
             ]
         }

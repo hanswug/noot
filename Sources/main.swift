@@ -2457,6 +2457,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         login.target = self
         menu.addItem(login)
 
+        let sizeItem = NSMenuItem(title: "Text Size", action: nil, keyEquivalent: "")
+        let sizes = NSMenu(title: "Text Size")
+        for size in MainActor.assumeIsolated({ NoteMarkdownTypography.textSizes }) {
+            let item = NSMenuItem(title: "\(size)", action: #selector(changeTextSize(_:)), keyEquivalent: "")
+            item.target = self
+            item.tag = size
+            sizes.addItem(item)
+        }
+        sizeItem.submenu = sizes
+        menu.addItem(sizeItem)
+
         let iconItem = NSMenuItem(title: "Icon", action: nil, keyEquivalent: "")
         let icons = NSMenu(title: "Icon")
         for (symbol, label) in [("note.text", "Note"), ("sparkles", "Sparkles"),
@@ -2554,6 +2565,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         submenu(in: menu, titled: "Icon")?.items.forEach {
             $0.state = ($0.representedObject as? String) == iconName ? .on : .off
         }
+        let textSize = MainActor.assumeIsolated { NoteMarkdownTypography.textSize }
+        submenu(in: menu, titled: "Text Size")?.items.forEach { $0.state = $0.tag == textSize ? .on : .off }
         let tapID = doubleTapChoice.id
         submenu(in: menu, titled: "Double-Tap to Open")?.items.forEach {
             $0.state = ($0.representedObject as? String) == tapID ? .on : .off
@@ -2665,6 +2678,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc func updateClicked() {
         NSWorkspace.shared.open(URL(string: "https://github.com/\(Self.releaseRepository)/releases/latest")!)
+    }
+
+    @objc func changeTextSize(_ sender: NSMenuItem) {
+        MainActor.assumeIsolated { NoteMarkdownTypography.setTextSize(sender.tag) }
     }
 
     @objc func changeIcon(_ sender: NSMenuItem) {
