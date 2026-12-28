@@ -355,7 +355,8 @@ final class FirstLineCache: @unchecked Sendable {
         lock.unlock()
         let line = compute()
         lock.lock()
-        entries[url.path] = (modifiedAt, line)
+        // A synced file is listed before its text arrives, under the same date: ask again next time.
+        entries[url.path] = line == nil ? nil : (modifiedAt, line)
         lock.unlock()
         return line
     }

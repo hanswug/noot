@@ -28,7 +28,10 @@ final class NotesFeatureStore {
         return NoteTitle.firstLine(of: source) ?? title
     }
     var activeFileURL: URL? { activeID.map(repository.fileURL(for:)) }
-    private(set) var notesDirectory: URL
+    private(set) var notesDirectory: URL {
+        didSet { if notesDirectory != oldValue { onDirectoryChange?(notesDirectory) } }
+    }
+    @ObservationIgnored var onDirectoryChange: ((URL) -> Void)?
     var onIssue: ((Issue) -> Void)?
     /// Names and fills a new note (an Obsidian unique note); nil makes an empty `Untitled`.
     var noteFactory: (@Sendable () -> NewNote)?
@@ -59,6 +62,11 @@ final class NotesFeatureStore {
     @ObservationIgnored private var pendingRelocation: NotesRepository?
     private var searchGeneration = 0
     @ObservationIgnored private var sourceRevision = 0
+    /// Files being created, renamed or removed by Noot itself, and how many ever were.
+    @ObservationIgnored private var mutationsInFlight = 0
+    @ObservationIgnored private var mutationRevision = 0
+    @ObservationIgnored private var refreshTask: Task<Void, Never>?
+    @ObservationIgnored private var refreshAgain = false
 
     init(
         repository: NotesRepository,
@@ -75,6 +83,7 @@ final class NotesFeatureStore {
         saveDebounce?.cancel()
         searchTask?.cancel()
         searchWorker?.cancel()
+        refreshTask?.cancel()
     }
 
     func start() async -> Bool {
@@ -108,6 +117,85 @@ final class NotesFeatureStore {
 
     func reload() async -> Bool {
         await reload(preferredID: activeID ?? loadSelection())
+    }
+
+    /// Catches up with changes made outside Noot: new notes are listed, and the open note shows
+    /// its new text. It never switches notes, unless the open one is gone, and never touches a draft.
+    func refreshFromDisk() async {
+        guard isLoaded else { return }
+        if let refreshTask {
+            // One at a time; a change that lands meanwhile gets a round of its own.
+            refreshAgain = true
+            return await refreshTask.value
+        }
+        let task = Task { [weak self] in
+            repeat {
+                self?.refreshAgain = false
+                // Noot's own typing, saving and renaming go first, then the folder is read again.
+                for _ in 0..<20 {
+                    guard let self, await !self.refreshOnce() else { break }
+                    try? await Task.sleep(for: .milliseconds(250))
+                }
+            } while self?.refreshAgain == true
+            self?.refreshTask = nil
+        }
+        refreshTask = task
+        await task.value
+    }
+
+    /// False when Noot was busy with the files itself, so what was read may already be old.
+    private func refreshOnce() async -> Bool {
+        guard mutationsInFlight == 0, saveTask == nil, !isDirty || saveFailed else { return false }
+        let repository = repository
+        let id = activeID
+        let open = source
+        let known = Set(summaries.map(\.id))
+        let epoch = editorEpoch
+        let revision = sourceRevision
+        let mutation = mutationRevision
+        let readsOpenNote = !isDirty
+        let result = await detached { () -> ([NoteSummary], NoteDocument?, Bool) in
+            var summaries = try repository.list()
+            guard readsOpenNote, let id else { return (summaries, nil, false) }
+            if !summaries.contains(where: { $0.id == id }) {
+                // Sync can take a file away for a moment while it replaces it.
+                Thread.sleep(forTimeInterval: 0.5)
+                summaries = try repository.list()
+            }
+            if summaries.contains(where: { $0.id == id }) {
+                return (summaries, try? repository.load(id), false)
+            }
+            // Renamed elsewhere: a new file with the same text is the same note.
+            let renamed = open.isEmpty ? nil : summaries.lazy.filter { !known.contains($0.id) }
+                .compactMap { try? repository.load($0.id) }.first { $0.source == open }
+            return (summaries, try renamed ?? summaries.first.map { try repository.load($0.id) }, true)
+        } recover: {
+            repository.notesDirectory
+        }
+        guard mutationsInFlight == 0, mutation == mutationRevision, saveTask == nil,
+            epoch == editorEpoch, id == activeID, revision == sourceRevision,
+            repository.notesDirectory == notesDirectory
+        else { return false }
+        // A folder that cannot be read just now keeps what is shown; the next change tries again.
+        guard case .success(let (listed, document, isGone)) = result else { return true }
+        if isGone {
+            if id == unnamedNote { unnamedNote = nil }
+            if id == freshNote?.id { freshNote = nil }
+            if let id, let document, document.source == open, !open.isEmpty {
+                // Same text under a new name: keep the caret and undo history.
+                summaries = listed
+                activeID = document.id
+                saveSelection(document.id)
+                onFileMoved?(repository.fileURL(for: id), repository.fileURL(for: document.id), open)
+            } else {
+                apply(document, summaries: listed)
+            }
+        } else if let document, document.source != source {
+            apply(document, summaries: listed)
+        } else if listed != summaries {
+            summaries = listed
+        }
+        return true
     }
 
     func updateSource(_ updated: String) {
@@ -155,7 +243,7 @@ final class NotesFeatureStore {
         await leaveActiveNote(for: nil)
         let repository = repository
         let factory = custom ?? noteFactory
-        let result = await detached {
+        let result = await mutating {
             let fresh = factory?() ?? NewNote(title: NoteTitle.untitled, source: "", caret: nil)
             let document = try repository.create(title: fresh.title, source: fresh.source)
             return (document, try repository.list(), fresh.caret, fresh.namesItself)
@@ -179,7 +267,7 @@ final class NotesFeatureStore {
     func importNotes(_ notes: [NotesRepository.Incoming]) async -> Int {
         guard !notes.isEmpty else { return 0 }
         let repository = repository
-        let result = await detached {
+        let result = await mutating {
             (try repository.importNotes(notes), try repository.list())
         } recover: {
             repository.notesDirectory
@@ -226,7 +314,7 @@ final class NotesFeatureStore {
         guard await flush() else { return nil }
         cancelSearch()
         let repository = repository
-        let result = await detached {
+        let result = await mutating {
             let renamed = try repository.rename(id: id, title: title)
             return (renamed, try repository.list())
         } recover: {
@@ -261,7 +349,7 @@ final class NotesFeatureStore {
         cancelSearch()
         let repository = repository
         let source = source
-        let result = await detached {
+        let result = await mutating {
             let destination = try repository.move(id: id, to: folder)
             let summaries = try repository.list()
             return (destination, try summaries.first.map { try repository.load($0.id) }, summaries)
@@ -310,7 +398,7 @@ final class NotesFeatureStore {
         guard await flush() else { return false }
         let repository = repository
         let replacesActive = id == activeID
-        let result = await detached {
+        let result = await mutating {
             try repository.trash(id: id)
             let summaries = try repository.list()
             let successor = replacesActive ? summaries.first : nil
@@ -465,7 +553,7 @@ final class NotesFeatureStore {
         guard discardsUntouchedNotes, fresh.id == activeID, fresh.id != next, !isDirty, source == fresh.source
         else { return }
         let repository = repository
-        let result = await detached {
+        let result = await mutating {
             try repository.trash(id: fresh.id)
             return try repository.list()
         } recover: {
@@ -491,6 +579,17 @@ final class NotesFeatureStore {
 
     private func publish(_ issue: Issue) {
         onIssue?(issue)
+    }
+
+    /// `detached`, for work that adds, renames or removes files, so a refresh never acts on half of it.
+    private func mutating<Value: Sendable>(
+        _ work: @escaping @Sendable () throws -> Value,
+        recover fileURL: @escaping @Sendable () -> URL
+    ) async -> Result<Value, NotesRepository.Failure> {
+        mutationsInFlight += 1
+        mutationRevision &+= 1
+        defer { mutationsInFlight -= 1 }
+        return await detached(work, recover: fileURL)
     }
 
     /// Every repository call is blocking IO, so it runs off-main and reports one typed failure.

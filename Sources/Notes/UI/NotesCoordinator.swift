@@ -31,6 +31,8 @@ final class NotesCoordinator {
     /// Bumped when the vault catalog changes, so link chips and suggestions redraw.
     private(set) var catalogRevision = 0
     private var catalogUpdateTask: Task<Void, Never>?
+    /// Notes made or edited elsewhere (Obsidian, iCloud from the iPhone) show up as they arrive.
+    @ObservationIgnored private var folderWatcher: FolderWatcher?
 
     init() {
         let vault = VaultPreferences.load()
@@ -41,12 +43,23 @@ final class NotesCoordinator {
         VaultContext.shared.onCatalogChanged = { [weak self] in self?.catalogRevision &+= 1 }
         store.onFileMoved = { VaultContext.shared.fileMoved(from: $0, to: $1, source: $2) }
         store.onUnnamedChange = { VaultPreferences.setUnnamedNote($0?.path) }
+        store.onDirectoryChange = { [weak self] _ in self?.watchFolder() }
         Task { [weak self] in
             guard let self else { return }
             _ = await store.start()
+            watchFolder()
             if let path = VaultPreferences.unnamedNote() { store.resumeUnnamed(URL(fileURLWithPath: path)) }
             if store.activeID == nil { _ = await store.create() }
         }
+    }
+
+    private func watchFolder() {
+        folderWatcher?.stop()
+        folderWatcher = FolderWatcher(folder: store.notesDirectory) { [weak self] in self?.refreshFromDisk() }
+    }
+
+    private func refreshFromDisk() {
+        Task { await store.refreshFromDisk() }
     }
 
     var activeTitle: String { store.activeTitle }
@@ -285,8 +298,12 @@ final class NotesCoordinator {
         windowController = window
     }
 
-    func show() { windowController?.show(focusEditor: true) }
+    func show() {
+        windowController?.show(focusEditor: true)
+        refreshFromDisk()
+    }
     func show(atMouse: Bool) {
+        refreshFromDisk()
         windowController?.show(focusEditor: true)
         if atMouse { windowController?.moveToMouse() }
     }

@@ -144,6 +144,8 @@ Overrides set in Noot are stored in Noot's preferences, never in the vault.
   a second time on notes Noot creates.
 - **Vaults in iCloud Drive or Documents**: macOS asks once for access the first time Noot
   touches the folder. A rebuilt app can ask again, because it is ad-hoc signed.
+- **Notes made elsewhere**, in Obsidian or on your iPhone, appear as soon as they reach this Mac.
+  If the open note changes elsewhere, it updates in place.
 - **Upstream Noot and this fork** are both `Noot.app` with the same bundle identifier, so they
   share preferences and shortcuts. Keep one of them installed.
 - **Without a vault** Noot works as plain Noot: notes in `~/Noot`, attachments in
